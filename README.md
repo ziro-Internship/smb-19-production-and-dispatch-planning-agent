@@ -4,12 +4,13 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 1 of 20).**
+> **Project status: under development (Day 2 of 20).**
 > The repository currently contains the Ziro agent scaffold, a working Python
-> environment, and this documentation. The SMB-19 domain logic — order intake,
-> inventory checks, BOM explosion, capacity planning, dispatch planning and
-> plan publishing — **is not implemented yet**. The template demo graph and
-> tools are placeholders and are clearly labelled as such below.
+> environment, the Day 2 problem definition, and this documentation. The SMB-19
+> domain logic — order intake, inventory checks, BOM explosion, capacity
+> planning, dispatch planning and plan publishing — **is not implemented yet**.
+> The template demo graph and tools are placeholders and are clearly labelled as
+> such below.
 
 ---
 
@@ -33,7 +34,10 @@ Typical pain points:
 - There is no clear record of who approved a plan and why it changed.
 
 SMB-19 aims to turn this into a repeatable, auditable agent workflow while
-keeping a human planner in control of the final plan.
+keeping a human planner in control of the final plan. The full problem
+definition — target users, current workflow, manual-workflow limitations, five
+user stories, scope, expected outcomes and the human approval requirement — is
+in [`PROBLEM.md`](PROBLEM.md).
 
 ## 2. Project objectives
 
@@ -155,7 +159,7 @@ smb-19-production-and-dispatch-planning-agent/
 ├── docker-compose.yml
 ├── requirements.txt
 ├── README.md                     This file
-├── PROBLEM.md                    Day 2: users, pain, user stories
+├── PROBLEM.md                    Day 2: users, problems, scope, user stories
 ├── DATA_SCHEMA.md                Day 3: planned data model
 ├── DATA_CARD.md                  Day 4: synthetic data description
 ├── DESIGN.md                     Day 5: graph, state, tools, approvals
@@ -164,8 +168,9 @@ smb-19-production-and-dispatch-planning-agent/
 └── DAY1_SETUP_REPORT.md          Day 1 setup evidence
 ```
 
-`PROBLEM.md`, `DATA_SCHEMA.md`, `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are
-still template placeholders. They will be filled in on their respective days.
+`DATA_SCHEMA.md`, `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are still template
+placeholders. They will be filled in on their respective days. `PROBLEM.md` is
+complete for Day 2.
 
 ## 7. Python environment setup (Windows)
 
@@ -259,7 +264,7 @@ Rules:
 
 ## 10. Running the project
 
-### Current state (Day 1)
+### Current state (Day 2)
 
 There is no SMB-19 planning application to run yet. The commands below exercise
 the **template scaffold** only, to prove the environment and approval wiring
@@ -339,11 +344,14 @@ SMB-19 publishing flow.
 
 ## 12. Current development status
 
-**Day 1 of 20 — repository and environment setup. Complete for the local repo;
-remote publication is pending a verified repository URL.**
+**Day 2 of 20 — problem definition. Day 1 repository and environment setup is
+complete; the SMB-19 agent remains under development.**
 
 Done:
 
+- Day 2: `PROBLEM.md` completed with target users, current workflow,
+  manual-workflow limitations, exactly five user stories, scope, expected
+  outcomes and the human approval requirement.
 - Repository scaffold copied from `ziro-Internship/agent-template` (template
   demo content preserved and labelled).
 - Python 3.12.10 virtual environment created in `.venv`.
