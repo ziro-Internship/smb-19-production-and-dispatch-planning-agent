@@ -1,0 +1,24 @@
+# SMB-19 agent - core dependencies
+# Tested with Python 3.12.10 on Windows (see DAY1_SETUP_REPORT.md).
+#
+# Core agent
+langgraph>=1.0,<2
+langchain>=1.0,<2
+langchain-core>=1.0,<2
+
+# Pick ONE model provider and install it separately (see .env.example):
+# langchain-google-genai>=2.1
+# langchain-openai>=0.3
+# langchain-groq>=0.3
+
+# API / channel
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+python-dotenv>=1.0
+
+# Data, evals, tests
+faker>=30.0
+pyyaml>=6.0
+pytest>=8.0
+httpx>=0.27
