@@ -4,18 +4,22 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 6 of 20).**
+> **Project status: under development (Day 7 of 20).**
 > The repository currently contains the Ziro agent scaffold, a working Python
 > environment, the Day 2 problem definition, the Day 3 synthetic data schema
 > ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), the Day 4 synthetic dataset and data
 > card ([`DATA_CARD.md`](DATA_CARD.md)), the Day 5 agent design
 > ([`DESIGN.md`](DESIGN.md)), the Day 6 local SQLite data-access layer and
-> read-only **database lookup and search** tools, and this documentation. The
-> Day 6 tools are standalone foundations: they are **not yet wired into the
-> LangGraph workflow, `TOOLS`, or the API**. The wider SMB-19 domain logic —
-> order intake, inventory checks, BOM explosion, capacity planning, dispatch
-> planning and plan publishing — **is not implemented yet**. The template demo
-> graph and tools are placeholders and are clearly labelled as such below.
+> read-only **database lookup and search** tools, the Day 7 local **simulated
+> messaging, payment, calendar and document-metadata** tools, and this
+> documentation. The Day 6 and Day 7 tools are standalone foundations: they
+> are **not yet wired into the LangGraph workflow, `TOOLS`, or the API**. Day 7
+> messages and payments are local simulations only — nothing is sent to real
+> channels and no real payment gateway moves money. The wider SMB-19 domain
+> logic — order intake, inventory checks, BOM explosion, capacity planning,
+> dispatch planning and plan publishing — **is not implemented yet**. The
+> template demo graph and tools are placeholders and are clearly labelled as
+> such below.
 
 ---
 
@@ -97,6 +101,10 @@ present in the code yet.
 |---|---|---|
 | Database lookup (Day 6) | Retrieve one manufacturing record by allowlisted table and primary key from a local read-only SQLite database | Implemented as a standalone core function + optional LangChain wrapper; not wired into the graph/API yet |
 | Database search (Day 6) | Case-insensitive literal text search over approved columns with optional exact-match filters and bounded pagination | Implemented as a standalone core function + optional LangChain wrapper; not wired into the graph/API yet |
+| Mock messaging (Day 7) | Prepare/validate messages, simulate local delivery (sent/failed), retrieve, search and list messages | Implemented as standalone core functions + optional LangChain wrappers; local simulation only, no real email/SMS/WhatsApp, not wired into the graph/API yet |
+| Simulated payments (Day 7) | Create/retrieve/search/list local payment records and enforce status transitions | Implemented as standalone core functions + optional LangChain wrappers; local mock only, no gateway or real money, not wired into the graph/API yet |
+| Local calendar (Day 7) | Create/retrieve/search/list/update/cancel local planning events with conflict detection | Implemented as standalone core functions + optional LangChain wrappers; local SQLite only, no external calendar sync, not wired into the graph/API yet |
+| Document registry (Day 7) | Register/search/list document metadata and safely verify optional relative file references | Implemented as standalone core functions + optional LangChain wrappers; metadata only, no file contents, not wired into the graph/API yet |
 | Order intake | Load and normalize the day's customer orders | Planned |
 | Finished-goods check | Allocate available FG stock to orders | Planned |
 | BOM explosion | Calculate raw-material requirements per order | Planned |
@@ -125,6 +133,7 @@ specification names additional tools.
 | Tests | pytest, httpx | 9.2.0 / 0.29.0 |
 | Synthetic data | Faker | 40.83.0 |
 | Local database (Day 6) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
+| Local mock tool store (Day 7) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
 | Model provider | Optional, chosen in `.env` | none installed yet |
 
 Model providers are optional: with `LLM_MODEL` empty the scaffold runs in
@@ -141,11 +150,16 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── database.py               Day 6 SQLite schema allowlist, read-only connections, CSV initializer
 │   ├── graph.py                  LangGraph agent graph (template demo)
 │   ├── llm.py                    Model selection + offline fallback
+│   ├── mock_store.py             Day 7 separate local mock SQLite store + shared validation helpers
 │   ├── state.py                  Graph state (messages, pending action, approval)
 │   ├── prompts/system.md         System prompt (template placeholder)
 │   └── tools/
 │       ├── __init__.py           TOOLS list and NEEDS_APPROVAL set (template tools only)
 │       ├── database_tools.py     Day 6 core lookup/search functions + optional LangChain wrappers
+│       ├── messaging_tools.py    Day 7 simulated message prepare/send/get/search/list tools
+│       ├── payment_tools.py      Day 7 simulated payment create/get/search/list/status tools
+│       ├── calendar_tools.py     Day 7 local planning event create/get/search/list/update/cancel tools
+│       ├── document_tools.py     Day 7 document metadata registry/search/list tools
 │       └── example_tool.py       Demo lookup/send tools (template only)
 ├── config/client.yaml            Per-client settings (template placeholder)
 ├── data/
@@ -153,6 +167,7 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── *.csv                     20 generated SMB-19 synthetic tables (Day 4)
 │   ├── generation_manifest.json  Generation provenance, sources and counts
 │   ├── smb19.db                  Optional local SQLite build (generated, git-ignored)
+│   ├── smb19_tools.db            Optional Day 7 mock tool store (local, generated, git-ignored)
 │   └── sample.json               Demo records generated for the template
 ├── evals/
 │   ├── conversations.yaml        Scripted test conversations (template demo)
@@ -167,6 +182,10 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── test_api.py               API tests
 │   ├── test_database.py          Day 6 database layer/initializer tests
 │   ├── test_database_tools.py    Day 6 lookup/search tool tests
+│   ├── test_messaging_tools.py   Day 7 simulated messaging tool tests
+│   ├── test_payment_tools.py     Day 7 simulated payment tool tests
+│   ├── test_calendar_tools.py    Day 7 local calendar tool tests
+│   ├── test_document_tools.py    Day 7 document metadata tool tests
 │   ├── test_environment.py       Day 1 environment checks
 │   ├── test_graph.py             Graph tests
 │   └── test_tools.py             Tool tests
@@ -190,9 +209,11 @@ complete for Day 3 as a design document, Day 4 adds the generated synthetic
 dataset plus [`DATA_CARD.md`](DATA_CARD.md), and Day 5 documents the agent
 architecture in [`DESIGN.md`](DESIGN.md). Day 6 adds the local SQLite data
 layer, initializer and read-only lookup/search tools described in section 10.
-The planning workflow itself (order intake, inventory/BOM/capacity planning,
-drafting and publishing plans) is not implemented yet, and the new database
-tools are not yet connected to the template graph or API. `EVALS.md` and
+Day 7 adds the separate local mock SQLite store and simulated messaging,
+payment, calendar and document-metadata tools described in section 10. The
+planning workflow itself (order intake, inventory/BOM/capacity planning,
+drafting and publishing plans) is not implemented yet, and neither the Day 6
+nor Day 7 tools are connected to the template graph or API. `EVALS.md` and
 `ADOPTION.md` are still template placeholders and will be filled in on their
 respective days.
 
@@ -274,6 +295,8 @@ placeholders only.
 |---|---|---|
 | `LLM_MODEL` | No | Provider and model, e.g. `google_genai:gemini-2.5-flash`. Empty = offline mode. |
 | `SMB19_DB_PATH` | No | Local SQLite database path for the Day 6 read-only tools. Empty = `data/smb19.db`. The database must be initialized separately (section 10). |
+| `SMB19_TOOLS_DB_PATH` | No | Local SQLite path for the Day 7 mock tool store. Empty = `data/smb19_tools.db`. The store schema is created automatically on first use; keep local DB files out of Git (section 10). |
+| `SMB19_DOCUMENTS_DIR` | No | Root directory used to verify relative document file references for the Day 7 document tools. Empty = `data/documents`. Files are checked safely and never read into responses. |
 | `GOOGLE_API_KEY` | Only for Gemini | Google AI API key |
 | `OPENAI_API_KEY` | Only for OpenAI | OpenAI API key |
 | `GROQ_API_KEY` | Only for Groq | Groq API key |
@@ -286,11 +309,13 @@ Rules:
 - Use one provider, not several.
 - Keep real keys only in `.env`, never in code, docs, issues or chat.
 - The scaffold runs offline with no keys at all; tests do not need them.
-- `SMB19_DB_PATH` is read from the process environment. The API and terminal
-  demo load `.env` at startup; for standalone scripts, either export the
-  variable in your shell (for example
-  `$env:SMB19_DB_PATH = "C:\path\to\smb19.db"` in PowerShell) or pass a path
-  explicitly to the core functions / `scripts/init_db.py --db`.
+- `SMB19_DB_PATH`, `SMB19_TOOLS_DB_PATH` and `SMB19_DOCUMENTS_DIR` are read
+  from the process environment. The API and terminal demo load `.env` at
+  startup; for standalone scripts, either export the variables in your shell
+  (for example `$env:SMB19_DB_PATH = "C:\path\to\smb19.db"` or
+  `$env:SMB19_TOOLS_DB_PATH = "C:\temp\smb19_tools.db"` in PowerShell) or pass
+  paths explicitly to the core functions (`db_path`, `documents_dir`) or
+  `scripts/init_db.py --db`.
 
 ## 10. Running the project
 
@@ -455,17 +480,236 @@ print(json.loads(search_manufacturing_records.invoke(
 '@ | python -
 ```
 
-### Current state (Day 6)
+### Simulated messaging, payment, calendar and document tools (Day 7)
+
+Day 7 adds four dedicated tool modules under `app/tools/` plus a separate
+local mock store module `app/mock_store.py`:
+
+- `app/tools/messaging_tools.py` — simulated messages
+- `app/tools/payment_tools.py` — simulated payments
+- `app/tools/calendar_tools.py` — local planning calendar
+- `app/tools/document_tools.py` — local document metadata registry
+
+**Storage.** These tools use a separate local SQLite database, **not** the
+Day 6 manufacturing database and **not** the source CSVs. It contains four
+local tables: `mock_messages`, `mock_payments`, `mock_calendar_events` and
+`mock_documents`. The default path is `data/smb19_tools.db`; override it with
+`SMB19_TOOLS_DB_PATH` or an explicit `db_path` argument on the core functions.
+The mock store schema is created automatically on first use with
+`CREATE TABLE IF NOT EXISTS`; writes use a `BEGIN IMMEDIATE` transaction with
+rollback on failure, and all SQL values are parameterized. Local `*.db` files
+are git-ignored. The existing 20-table manufacturing schema, Day 6 database
+and synthetic CSVs are unchanged.
+
+All Day 7 functions return the same structured envelope as Day 6 (`ok`,
+`status`, `data`, `error`), with `status` one of `ok`, `not_found`,
+`invalid_input` or `database_error`. Validation errors use distinct codes
+(such as `invalid_recipient`, `scheduling_conflict`,
+`duplicate_payment_reference`, `invalid_file_path`); database errors return
+safe messages without SQL, file paths or raw exceptions.
+
+**Messaging tools** (`app/tools/messaging_tools.py`):
+
+- Core functions: `prepare_message(channel, recipient, subject, body, *,
+  db_path=None)`, `send_message(message_id, *, simulate_failure=False,
+  failure_reason=None, db_path=None)`, `get_message(message_id, *,
+  db_path=None)`, `search_messages(query="", *, columns=None, filters=None,
+  limit=20, offset=0, db_path=None)` and `list_messages(*, filters=None,
+  limit=20, offset=0, db_path=None)`.
+- Channels are `email`, `sms` and `whatsapp`; statuses are `pending`, `sent`
+  and `failed`. Preparing validates and normalizes the recipient, subject and
+  body, stores a `pending` row and rejects identical duplicate content
+  (`duplicate_message`). Sending is a **local mock delivery** only:
+  `send_message` marks a pending row `sent`, or `failed` when
+  `simulate_failure=True` (with a safe failure reason). Re-sending an already
+  processed message is rejected.
+- Searchable columns are `recipient`, `subject`, `body`; filters are `status`
+  and `channel`. Search matches literal substrings case-insensitively over
+  approved columns; an empty query with no filters returns no records, while
+  filters can be used alone. `list_messages` lists all matching messages with
+  bounded pagination.
+- Success payloads carry `"simulated": true` (and `"delivery":
+  "simulated"` on send); message rows also carry `"simulated": true`.
+  **No email, SMS or WhatsApp message is sent and no external provider is
+  contacted.**
+
+**Payment tools** (`app/tools/payment_tools.py`):
+
+- Core functions: `create_payment(payee, amount_minor, currency, reference, *,
+  description=None, db_path=None)`, `get_payment(payment_id, *,
+  db_path=None)`, `search_payments(...)`, `list_payments(...)` and
+  `update_payment_status(payment_id, new_status, *, note=None, db_path=None)`.
+- `amount_minor` is a positive integer in minor units (for example paise or
+  cents), bounded to 1–1,000,000,000,000. Currencies are `INR`, `USD`, `EUR`,
+  `GBP` and `JPY`. Payment references are validated and unique
+  case-insensitively (`duplicate_payment_reference`).
+- Statuses are `pending`, `processing`, `completed`, `failed` and `cancelled`.
+  Allowed transitions: `pending -> processing/failed/cancelled` and
+  `processing -> completed/failed/cancelled`. `completed`, `failed` and
+  `cancelled` are terminal; invalid transitions return
+  `invalid_status_transition`. Setting `processing` or `completed` can store
+  an optional status note; `completed_at` is set when completed.
+- Searchable columns are `payment_reference`, `payee`, `description`; filters
+  are `status` and `currency`. The record schema deliberately has **no card
+  number, CVV, password or banking-credential fields**.
+- Success payloads carry `"simulated": true`, `"gateway": "local_mock"` and
+  `"mock_backend": "local_sqlite"`. **No payment gateway is contacted and no
+  money moves.**
+
+**Calendar tools** (`app/tools/calendar_tools.py`):
+
+- Core functions: `create_event(title, event_type, start_at, end_at, *,
+  location=None, notes=None, db_path=None)`, `get_event(event_id, *,
+  db_path=None)`, `search_events(...)`, `list_events(...)`,
+  `update_event(event_id, *, title=..., event_type=..., start_at=...,
+  end_at=..., location=..., notes=..., db_path=None)` and
+  `cancel_event(event_id, *, reason=None, db_path=None)`.
+- Event types are `production`, `dispatch`, `maintenance`, `quality_check`,
+  `meeting` and `other`; statuses are `scheduled`, `completed` and `cancelled`.
+  Date/times use the fixed naive format `YYYY-MM-DDTHH:MM:SS` and must satisfy
+  `start_at < end_at`; use one consistent timezone (UTC recommended).
+- Creating or rescheduling an event is rejected with `scheduling_conflict` if
+  it overlaps another `scheduled` event (`existing.start_at < new.end_at` and
+  `existing.end_at > new.start_at`); adjacent events and cancelled events do
+  not block a slot. Only scheduled events can be updated or cancelled;
+  cancelled/completed events reject updates and repeated cancellation is
+  rejected (`event_already_cancelled`). The core `update_event` supports
+  clearing optional `location`/`notes` by passing `None`.
+- Searchable columns are `title`, `location`, `notes`, `event_type`; filters
+  are `event_type`, `status`, `date` (events overlapping that `YYYY-MM-DD`
+  day), `from_date` and `to_date` (inclusive start-date range). Results are
+  ordered by start time then event ID.
+- Everything is stored locally in SQLite; success payloads state
+  `"external_sync": false`. **No external calendar service is contacted.**
+
+**Document tools** (`app/tools/document_tools.py`):
+
+- Core functions: `register_document(title, document_type, category,
+  reference, *, file_path=None, documents_dir=None, db_path=None)`,
+  `get_document(document_id, *, db_path=None)`, `search_documents(...)` and
+  `list_documents(...)`.
+- Supported document types: `purchase_order`, `invoice`, `production_report`,
+  `dispatch_note`, `quality_report`, `inventory_report` and `other`.
+  Categories: `commercial`, `production`, `logistics`, `quality`, `inventory`
+  and `other`. Document references are validated and unique
+  case-insensitively (`duplicate_document_reference`).
+- `file_path` is optional and must be a safe relative path under the
+  documents directory (`documents_dir`, `SMB19_DOCUMENTS_DIR` or default
+  `data/documents`). Absolute/drive/UNC paths, `..`, `.`/empty segments,
+  forbidden characters and references resolving outside the documents
+  directory (including symlink/junction escapes) are rejected as
+  `invalid_file_path`. Existing regular files are checked without reading
+  their contents and recorded with `file_verified: true`, size and timestamp;
+  valid missing paths are stored honestly as `file_verified: false` /
+  `file_status: "unverified_not_found"`. No files are created or modified and
+  no document contents are ever returned (`"metadata_only": true`,
+  `"contents_included": false`).
+- Searchable columns are `title` and `reference`; filters are `category`,
+  `document_type`, `title` and `reference`. `list_documents` lists all
+  matching metadata with bounded pagination.
+
+**LangChain wrappers.** Each module also provides optional `@tool` wrappers
+that return JSON envelopes and use only the configured environment/default
+store path:
+
+- Messaging: `prepare_mock_message`, `send_mock_message`, `get_mock_message`,
+  `search_mock_messages`, `list_mock_messages`
+- Payments: `create_simulated_payment`, `get_simulated_payment`,
+  `search_simulated_payments`, `list_simulated_payments`,
+  `update_simulated_payment_status`
+- Calendar: `create_planning_event`, `get_calendar_event`,
+  `search_calendar_events`, `list_calendar_events`, `update_calendar_event`,
+  `cancel_calendar_event`
+- Documents: `register_manufacturing_document`,
+  `get_manufacturing_document`, `search_manufacturing_documents`,
+  `list_manufacturing_documents`
+
+The wrappers do not expose `db_path` (or `documents_dir` for documents), so a
+tool caller cannot point them at arbitrary files. They are standalone and are
+**not** added to `app/tools/__init__.py` (`TOOLS`), `app/graph.py` or
+`app/api.py`; the existing template tools (`lookup_record`, `send_message`)
+remain demo placeholders and are unchanged.
+
+Example core usage from the repository root. It points the mock store at a
+temp-style path so nothing is written inside the repository; adjust paths as
+needed (and create the documents directory/file if you want verified metadata):
+
+```powershell
+@'
+import os
+os.environ["SMB19_TOOLS_DB_PATH"] = r"C:\temp\smb19_tools.db"
+from app.tools.messaging_tools import prepare_message, send_message
+from app.tools.payment_tools import create_payment, update_payment_status
+from app.tools.calendar_tools import create_event, cancel_event
+from app.tools.document_tools import register_document
+
+msg = prepare_message("email", "planner@example.example", "Plan ready", "Please review.")
+send_message(msg["data"]["message"]["message_id"])
+
+payment = create_payment("Acme (Fictional)", 125000, "INR", "PO-2026-001")
+update_payment_status(payment["data"]["payment"]["payment_id"], "processing")
+
+event = create_event(
+    "Line A run", "production", "2027-01-10T08:00:00", "2027-01-10T10:00:00"
+)
+cancel_event(event["data"]["event"]["event_id"], reason="Rescheduled")
+
+document = register_document(
+    "Purchase order 2026-001", "purchase_order", "commercial", "PO-2026-001",
+    file_path="orders/po-001.txt", documents_dir=r"C:\temp\documents",
+)
+print(msg, payment, event, document)
+'@ | python -
+```
+
+Wrappers read `SMB19_TOOLS_DB_PATH` / `SMB19_DOCUMENTS_DIR` (or defaults) and
+return JSON strings, for example:
+
+```powershell
+@'
+import json, os
+os.environ["SMB19_TOOLS_DB_PATH"] = r"C:\temp\smb19_tools.db"
+from app.tools.messaging_tools import prepare_mock_message, send_mock_message
+from app.tools.payment_tools import create_simulated_payment
+
+msg = json.loads(prepare_mock_message.invoke({
+    "channel": "sms", "recipient": "+919876543210",
+    "subject": "Dispatch update", "body": "Truck leaves at 17:00."
+}))
+print(json.loads(send_mock_message.invoke({
+    "message_id": msg["data"]["message"]["message_id"],
+    "simulate_failure": False,
+})))
+print(json.loads(create_simulated_payment.invoke({
+    "payee": "Acme (Fictional)", "amount_minor": 125000,
+    "currency": "INR", "reference": "PO-2026-001"
+})))
+'@ | python -
+```
+
+**Day 7 limitations.** Messages and payments are local simulations only — no
+real emails/SMS/WhatsApp, no payment gateway and no money movement. Failed
+messages cannot be retried through these tools; failed/cancelled/completed
+payments are terminal. Calendar times are naive fixed-format strings with no
+timezone conversion, and there is no external calendar sync. Document tools
+provide metadata registration only: there is no upload, download, content
+search, update or delete, and `file_verified` reflects the safe check done at
+registration time. Search matching uses SQLite `LOWER` (ASCII
+case-insensitive) with literal substring matching and exact-match filters.
+
+### Current state (Day 7)
 
 There is no SMB-19 planning application or planning workflow to run yet. Day 3
 delivered the synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md); Day 4
 delivered the generated CSVs, manifest, validator and
 [`DATA_CARD.md`](DATA_CARD.md); Day 5 documented the agent architecture in
 [`DESIGN.md`](DESIGN.md); Day 6 adds the local SQLite initializer and standalone
-read-only lookup/search tools described above. Those tools are not wired into
-the graph or API. The commands below exercise the **template scaffold** only,
-to prove the environment and approval wiring work. They do not use the Day 6
-database tools and do not produce a production or dispatch plan.
+read-only lookup/search tools; Day 7 adds the separate local mock store and
+simulated messaging, payment, calendar and document-metadata tools described
+above. None of the Day 6 or Day 7 tools are wired into the graph, `TOOLS` or
+API. The commands below exercise the **template scaffold** only, to prove the
+environment and approval wiring work. They do not use the Day 6 or Day 7 tools
+and do not produce a production or dispatch plan.
 
 Terminal chat demo:
 
@@ -495,8 +739,8 @@ it. Do not treat those future commands as available today.
 
 ### Tests and evals
 
-Run all tests (they use temporary SQLite databases and require no network
-access or live LLM):
+Run all tests (they use temporary SQLite databases/fixtures and require no
+network access or live LLM; source CSVs are never modified):
 
 ```powershell
 python -m pytest -q
@@ -508,8 +752,14 @@ Run only the Day 6 database layer and lookup/search tool tests:
 python -m pytest tests/test_database.py tests/test_database_tools.py -q
 ```
 
+Run only the Day 7 simulated messaging, payment, calendar and document tests:
+
+```powershell
+python -m pytest tests/test_messaging_tools.py tests/test_payment_tools.py tests/test_calendar_tools.py tests/test_document_tools.py -q
+```
+
 Template evaluation conversations (still the template demo and not connected to
-the Day 6 database tools):
+the Day 6 or Day 7 tools):
 
 ```powershell
 python evals/run_evals.py
@@ -552,17 +802,30 @@ For SMB-19, the approval gate will cover at minimum:
 
 The planner must be able to see the proposed plan and its explanations before
 approving. The current `send_message` approval is a **template demo**, not the
-SMB-19 publishing flow.
+SMB-19 publishing flow. The Day 7 messaging and payment tools are local
+simulations only and are **not** wired into this approval flow; they neither
+send real messages nor move money.
 
 ## 12. Current development status
 
-**Day 6 of 20 — database lookup and search tools. Days 1-5 (repository and
-environment setup, problem definition, schema design, synthetic dataset and
-agent architecture design) are complete; the full SMB-19 planning agent remains
-under development.**
+**Day 7 of 20 — tools part 2: simulated messaging, payments, calendar and
+document metadata. Days 1-6 are complete; the full SMB-19 planning agent
+remains under development.**
 
 Done:
 
+- Day 7: added `app/mock_store.py` (separate local mock SQLite store and
+  shared validation helpers) and four dedicated tool modules:
+  `app/tools/messaging_tools.py`, `app/tools/payment_tools.py`,
+  `app/tools/calendar_tools.py` and `app/tools/document_tools.py`. Each has
+  independently testable core functions plus optional LangChain wrappers,
+  covered by `tests/test_messaging_tools.py`, `tests/test_payment_tools.py`,
+  `tests/test_calendar_tools.py` and `tests/test_document_tools.py`. Messages
+  and payments are local simulations only (no external channels/gateways and
+  no money movement); calendar events are local; documents are metadata-only
+  with safe relative file verification. None of these tools are wired into
+  `TOOLS`, `app/graph.py` or `app/api.py` yet; the 20-table schema and CSVs are
+  unchanged and local DB files are git-ignored.
 - Day 6: added `app/database.py` (explicit 20-table schema allowlist,
   read-only SQLite connections, atomic CSV -> SQLite initializer),
   `app/tools/database_tools.py` (core lookup/search functions plus optional
@@ -600,8 +863,11 @@ Done:
 
 Not done yet (planned for later days):
 
-- Wiring the Day 6 read-only database tools into the agent graph/API, and the
-  remaining domain tools and planning graph.
+- Wiring the Day 6 read-only database tools and Day 7 mock tools into the
+  agent graph/API, and implementing the remaining domain tools and planning
+  graph.
+- Replacing local simulated messaging/payment backends with approved real
+  integrations where later required by the project brief.
 - Plan explanation and approval screens.
 - Evaluation conversations for planning quality.
 - Deployment and adoption kit.
