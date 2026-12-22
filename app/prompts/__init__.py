@@ -1,0 +1,68 @@
+"""Day 8 prompt, tool-registration, structured-output and agent-call layer."""
+from app.prompts.agent import (
+    DEFAULT_MAX_TOOL_ROUNDS,
+    MAX_TOOL_ROUNDS_LIMIT,
+    SMB19Agent,
+    run_agent,
+)
+from app.prompts.structured_output import (
+    AGENT_INTENT_VALUES,
+    AGENT_STATUS_VALUES,
+    AgentIntent,
+    AgentResponse,
+    AgentResponseValidationError,
+    AgentStatus,
+    ToolErrorRecord,
+    ToolResultRecord,
+    apply_response_guardrails,
+    detect_release_request,
+    parse_agent_response,
+    parse_tool_result,
+    validate_agent_response,
+)
+from app.prompts.system_prompt import (
+    SMB19_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    SYSTEM_PROMPT_VERSION,
+    get_system_prompt,
+)
+from app.prompts.tool_registry import (
+    AGENT_TOOL_NAMES,
+    TOOL_CATEGORIES,
+    get_agent_tools,
+    get_tool_category,
+    get_tool_map,
+    get_tools_by_category,
+    validate_tool_registry,
+)
+
+__all__ = [
+    "SYSTEM_PROMPT_VERSION",
+    "SYSTEM_PROMPT",
+    "SMB19_SYSTEM_PROMPT",
+    "get_system_prompt",
+    "TOOL_CATEGORIES",
+    "AGENT_TOOL_NAMES",
+    "get_agent_tools",
+    "get_tool_map",
+    "get_tools_by_category",
+    "get_tool_category",
+    "validate_tool_registry",
+    "AgentStatus",
+    "AgentIntent",
+    "AGENT_STATUS_VALUES",
+    "AGENT_INTENT_VALUES",
+    "ToolErrorRecord",
+    "ToolResultRecord",
+    "AgentResponse",
+    "AgentResponseValidationError",
+    "parse_tool_result",
+    "parse_agent_response",
+    "validate_agent_response",
+    "detect_release_request",
+    "apply_response_guardrails",
+    "DEFAULT_MAX_TOOL_ROUNDS",
+    "MAX_TOOL_ROUNDS_LIMIT",
+    "SMB19Agent",
+    "run_agent",
+]

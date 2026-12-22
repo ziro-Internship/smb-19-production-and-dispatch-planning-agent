@@ -4,22 +4,26 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 7 of 20).**
+> **Project status: under development (Day 8 of 20).**
 > The repository currently contains the Ziro agent scaffold, a working Python
 > environment, the Day 2 problem definition, the Day 3 synthetic data schema
 > ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), the Day 4 synthetic dataset and data
 > card ([`DATA_CARD.md`](DATA_CARD.md)), the Day 5 agent design
 > ([`DESIGN.md`](DESIGN.md)), the Day 6 local SQLite data-access layer and
 > read-only **database lookup and search** tools, the Day 7 local **simulated
-> messaging, payment, calendar and document-metadata** tools, and this
-> documentation. The Day 6 and Day 7 tools are standalone foundations: they
-> are **not yet wired into the LangGraph workflow, `TOOLS`, or the API**. Day 7
-> messages and payments are local simulations only — nothing is sent to real
-> channels and no real payment gateway moves money. The wider SMB-19 domain
-> logic — order intake, inventory checks, BOM explosion, capacity planning,
-> dispatch planning and plan publishing — **is not implemented yet**. The
-> template demo graph and tools are placeholders and are clearly labelled as
-> such below.
+> messaging, payment, calendar and document-metadata** tools, the Day 8
+> **system prompt, tool registry, structured output schema and tool-calling
+> agent interface**, and this documentation. The Day 6, Day 7 and Day 8 code
+> are standalone foundations: they are **not yet wired into the LangGraph
+> workflow, `app/tools/__init__.py` (`TOOLS`), or the API**. Day 7 messages
+> and payments are local simulations only — nothing is sent to real channels
+> and no real payment gateway moves money. The Day 8 agent registers only the
+> existing Day 6 and Day 7 wrappers, has **no production or dispatch release
+> tools**, and always requires explicit plant manager approval for release
+> requests. The wider SMB-19 domain logic — order intake, inventory checks,
+> BOM explosion, capacity planning, dispatch planning and plan publishing —
+> **is not implemented yet**. The template demo graph and tools are
+> placeholders and are clearly labelled as such below.
 
 ---
 
@@ -105,6 +109,10 @@ present in the code yet.
 | Simulated payments (Day 7) | Create/retrieve/search/list local payment records and enforce status transitions | Implemented as standalone core functions + optional LangChain wrappers; local mock only, no gateway or real money, not wired into the graph/API yet |
 | Local calendar (Day 7) | Create/retrieve/search/list/update/cancel local planning events with conflict detection | Implemented as standalone core functions + optional LangChain wrappers; local SQLite only, no external calendar sync, not wired into the graph/API yet |
 | Document registry (Day 7) | Register/search/list document metadata and safely verify optional relative file references | Implemented as standalone core functions + optional LangChain wrappers; metadata only, no file contents, not wired into the graph/API yet |
+| System prompt and prompt layer (Day 8) | Reusable SMB-19 system prompt covering identity, responsibilities, all 12 mandatory safety rules, response format and human-approval rules | Implemented in `app/prompts/system_prompt.py`; standalone, not wired into the graph/API yet |
+| Tool registry (Day 8) | Register the 18 approved Day 6/7 LangChain wrappers for model tool calling | Implemented in `app/prompts/tool_registry.py` via `get_agent_tools()` / `get_tool_map()`; excludes template demo tools, `list_*` wrappers and any release tools |
+| Structured agent response (Day 8) | Strict Pydantic schema for status, intent, message, real tool evidence, approval fields and next action, plus deterministic guardrails | Implemented in `app/prompts/structured_output.py`; invalid status/intent rejected; release, simulation and unverified-success guardrails applied |
+| Tool-calling agent interface (Day 8) | Lazy LLM initialization with `LLM_MODEL`/`LLM_TEMPERATURE`, bound tools, bounded multi-round tool calls and structured output with validated fallback | Implemented in `app/prompts/agent.py` (`SMB19Agent` / `run_agent`); tested offline with mocked models; not wired into `app/graph.py` or `app/api.py` yet |
 | Order intake | Load and normalize the day's customer orders | Planned |
 | Finished-goods check | Allocate available FG stock to orders | Planned |
 | BOM explosion | Calculate raw-material requirements per order | Planned |
@@ -134,10 +142,14 @@ specification names additional tools.
 | Synthetic data | Faker | 40.83.0 |
 | Local database (Day 6) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
 | Local mock tool store (Day 7) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
+| LLM tool calling (Day 8) | `langchain.chat_models.init_chat_model`, `bind_tools`, `with_structured_output` | langchain 1.7.0 / langchain-core 1.9.5; no provider package installed |
 | Model provider | Optional, chosen in `.env` | none installed yet |
 
 Model providers are optional: with `LLM_MODEL` empty the scaffold runs in
 offline rule-based mode, so the graph and tests work without an API key.
+The Day 8 agent layer calls `get_llm(require_model=True)` instead, so it
+reports a clear configuration error rather than silently using the offline
+stand-in; its tests use an offline scripted fake model.
 
 ## 6. Repository structure
 
@@ -149,10 +161,16 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── api.py                    FastAPI app: /health, /chat, /approve
 │   ├── database.py               Day 6 SQLite schema allowlist, read-only connections, CSV initializer
 │   ├── graph.py                  LangGraph agent graph (template demo)
-│   ├── llm.py                    Model selection + offline fallback
+│   ├── llm.py                    Model selection, temperature/credential validation + offline fallback (Days 1, 8)
 │   ├── mock_store.py             Day 7 separate local mock SQLite store + shared validation helpers
 │   ├── state.py                  Graph state (messages, pending action, approval)
-│   ├── prompts/system.md         System prompt (template placeholder)
+│   ├── prompts/
+│   │   ├── __init__.py           Day 8 package exports
+│   │   ├── agent.py              Day 8 reusable tool-calling agent interface
+│   │   ├── structured_output.py  Day 8 Pydantic schema, tool-result parsing and guardrails
+│   │   ├── system.md             System prompt (template placeholder, unchanged)
+│   │   ├── system_prompt.py      Day 8 reusable SMB-19 system prompt
+│   │   └── tool_registry.py      Day 8 registry of 18 approved LangChain wrappers
 │   └── tools/
 │       ├── __init__.py           TOOLS list and NEEDS_APPROVAL set (template tools only)
 │       ├── database_tools.py     Day 6 core lookup/search functions + optional LangChain wrappers
@@ -179,6 +197,8 @@ smb-19-production-and-dispatch-planning-agent/
 │   └── validate_data.py          Day 4 dataset validator
 ├── tests/
 │   ├── conftest.py               Makes `import app` work under pytest
+│   ├── _day7_helpers.py          Shared Day 7 test assertions (not a test module)
+│   ├── _day8_helpers.py          Shared Day 8 temp DB + scripted fake model (not a test module)
 │   ├── test_api.py               API tests
 │   ├── test_database.py          Day 6 database layer/initializer tests
 │   ├── test_database_tools.py    Day 6 lookup/search tool tests
@@ -186,6 +206,9 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── test_payment_tools.py     Day 7 simulated payment tool tests
 │   ├── test_calendar_tools.py    Day 7 local calendar tool tests
 │   ├── test_document_tools.py    Day 7 document metadata tool tests
+│   ├── test_llm_configuration.py Day 8 LLM configuration, credential and temperature tests
+│   ├── test_prompt_layer.py      Day 8 prompt, tool registry, schema and guardrail tests
+│   ├── test_agent_layer.py       Day 8 tool-calling agent interface tests
 │   ├── test_environment.py       Day 1 environment checks
 │   ├── test_graph.py             Graph tests
 │   └── test_tools.py             Tool tests
@@ -210,12 +233,14 @@ dataset plus [`DATA_CARD.md`](DATA_CARD.md), and Day 5 documents the agent
 architecture in [`DESIGN.md`](DESIGN.md). Day 6 adds the local SQLite data
 layer, initializer and read-only lookup/search tools described in section 10.
 Day 7 adds the separate local mock SQLite store and simulated messaging,
-payment, calendar and document-metadata tools described in section 10. The
-planning workflow itself (order intake, inventory/BOM/capacity planning,
-drafting and publishing plans) is not implemented yet, and neither the Day 6
-nor Day 7 tools are connected to the template graph or API. `EVALS.md` and
-`ADOPTION.md` are still template placeholders and will be filled in on their
-respective days.
+payment, calendar and document-metadata tools described in section 10. Day 8
+adds the standalone prompt, tool-registry, structured-output and tool-calling
+agent layer under `app/prompts/` plus the LLM configuration updates in
+`app/llm.py`, also described in section 10. The planning workflow itself
+(order intake, inventory/BOM/capacity planning, drafting and publishing
+plans) is not implemented yet, and none of the Day 6, Day 7 or Day 8 code is
+connected to the template graph or API. `EVALS.md` and `ADOPTION.md` are
+still template placeholders and will be filled in on their respective days.
 
 ## 7. Python environment setup (Windows)
 
@@ -263,7 +288,7 @@ python -c "import langchain, langchain_core, langgraph, fastapi, pydantic, doten
 ```
 
 Optional: install **one** model provider only when you are ready to use a real
-LLM (see section 9):
+LLM (see sections 9 and 10):
 
 ```powershell
 pip install "langchain-google-genai>=2.1"   # Gemini
@@ -293,7 +318,8 @@ placeholders only.
 
 | Variable | Required? | Purpose |
 |---|---|---|
-| `LLM_MODEL` | No | Provider and model, e.g. `google_genai:gemini-2.5-flash`. Empty = offline mode. |
+| `LLM_MODEL` | No | Provider and model, e.g. `google_genai:gemini-2.5-flash`. Empty = offline mode for the template graph/evals; the Day 8 agent requires it plus the matching provider package and API key. |
+| `LLM_TEMPERATURE` | No | Optional Day 8 sampling temperature for the configured chat model, `0.0`-`2.0`. Empty = `0.0`. |
 | `SMB19_DB_PATH` | No | Local SQLite database path for the Day 6 read-only tools. Empty = `data/smb19.db`. The database must be initialized separately (section 10). |
 | `SMB19_TOOLS_DB_PATH` | No | Local SQLite path for the Day 7 mock tool store. Empty = `data/smb19_tools.db`. The store schema is created automatically on first use; keep local DB files out of Git (section 10). |
 | `SMB19_DOCUMENTS_DIR` | No | Root directory used to verify relative document file references for the Day 7 document tools. Empty = `data/documents`. Files are checked safely and never read into responses. |
@@ -308,7 +334,11 @@ Rules:
 
 - Use one provider, not several.
 - Keep real keys only in `.env`, never in code, docs, issues or chat.
-- The scaffold runs offline with no keys at all; tests do not need them.
+- The scaffold runs offline with no keys at all; tests do not need them and
+  never call a live LLM.
+- `LLM_MODEL` and `LLM_TEMPERATURE` are read from the process environment.
+  `LLM_TEMPERATURE` is validated as a finite number in `0.0`-`2.0` and
+  defaults to `0.0`.
 - `SMB19_DB_PATH`, `SMB19_TOOLS_DB_PATH` and `SMB19_DOCUMENTS_DIR` are read
   from the process environment. The API and terminal demo load `.env` at
   startup; for standalone scripts, either export the variables in your shell
@@ -697,7 +727,135 @@ search, update or delete, and `file_verified` reflects the safe check done at
 registration time. Search matching uses SQLite `LOWER` (ASCII
 case-insensitive) with literal substring matching and exact-match filters.
 
-### Current state (Day 7)
+### LLM, prompt and tool-calling agent layer (Day 8)
+
+Day 8 adds the prompt, tool-registration, structured-output and reusable
+tool-calling agent layer. It lives under `app/prompts/` and reuses the
+existing Day 6/7 LangChain wrappers. It is **standalone**: it leaves
+`app/prompts/system.md` unchanged and is not wired into `app/graph.py`,
+`app/tools/__init__.py` (`TOOLS`) or `app/api.py`.
+
+**System prompt** (`app/prompts/system_prompt.py`). `SYSTEM_PROMPT` (also
+exported as `SMB19_SYSTEM_PROMPT`; read it with `get_system_prompt()`;
+`SYSTEM_PROMPT_VERSION = "1.0"`) defines the assistant's identity,
+responsibilities, tool-use rules, all 12 mandatory safety rules, the
+human-approval section and the response format. The rules require verified
+data only, honest reporting of missing information and tool failures, explicit
+simulation labelling for messaging and payments, no automatic production or
+dispatch release, mandatory plant manager approval, no credential or internal
+detail leakage, and concise/actionable answers. The older
+`app/prompts/system.md` remains the template placeholder used by the demo
+graph and is unchanged.
+
+**Tool registry** (`app/prompts/tool_registry.py`). `get_agent_tools()` returns
+a fresh list of the 18 approved LangChain wrappers and `get_tool_map()` returns
+a name -> tool mapping:
+
+- **Database (2):** `lookup_manufacturing_record`, `search_manufacturing_records`
+- **Messaging (4):** `prepare_mock_message`, `send_mock_message`,
+  `get_mock_message`, `search_mock_messages`
+- **Payment (4):** `create_simulated_payment`, `get_simulated_payment`,
+  `search_simulated_payments`, `update_simulated_payment_status`
+- **Calendar (5):** `create_planning_event`, `get_calendar_event`,
+  `search_calendar_events`, `update_calendar_event`, `cancel_calendar_event`
+- **Document (3):** `register_manufacturing_document`,
+  `get_manufacturing_document`, `search_manufacturing_documents`
+
+The template demo tools (`lookup_record`, `send_message`), the `list_*`
+wrappers, and any production/dispatch release tools are intentionally excluded.
+Registry validation checks tool types, non-empty names/descriptions, argument
+schemas and unique names. There is **no release tool** in the registry or
+agent.
+
+**LLM configuration** (`app/llm.py`). `get_llm(require_model=False)` preserves
+the template behaviour: with `LLM_MODEL` empty it returns `OfflineLLM` so the
+existing graph, evals and tests keep working. The Day 8 agent calls
+`get_llm(require_model=True)`, which raises a safe `LLMConfigurationError` when
+`LLM_MODEL` is empty or when a known provider's credential variable is missing
+(`google_genai -> GOOGLE_API_KEY`, `openai -> OPENAI_API_KEY`,
+`groq -> GROQ_API_KEY`, `anthropic -> ANTHROPIC_API_KEY`). When configured it
+initializes the chat model through
+`langchain.chat_models.init_chat_model(model, temperature=...)`; no API call is
+made while importing the module or constructing the model object, and no key
+is hardcoded. `LLM_TEMPERATURE` (or an explicit `temperature` argument) must be
+a finite number from `0.0` to `2.0` and defaults to `0.0`. Live use requires
+installing **one** matching provider package (for example `langchain-openai` or
+`langchain-google-genai`); none is installed in the base environment.
+
+**Structured output** (`app/prompts/structured_output.py`). `AgentResponse` is
+a strict Pydantic v2 model with the fields `status`, `intent`, `message`,
+`tool_used`, `tool_result`, `requires_human_approval`, `approval_reason` and
+`next_action`. `status` must be one of `ok`, `needs_input`, `needs_approval`,
+`not_found` or `error`; `intent` must be one of the 18 registered tool names or
+`planning_advice`, `production_release`, `dispatch_release` or `general`.
+`tool_result` contains `ToolResultRecord` evidence (`tool_name`, `ok`,
+`status`, `data`, `error`) parsed from the real `ok/status/data/error` tool
+envelopes; failed tool results keep their error code and message and cannot
+appear in an `ok` response. `needs_approval` requires
+`requires_human_approval=true` and a non-empty `approval_reason`. Deterministic
+guardrails then:
+
+- overwrite model-supplied `tool_used`/`tool_result` with actual execution
+  evidence and never report `ok` when a tool failed or a tool-backed action has
+  no tool evidence;
+- force production/dispatch release requests to `needs_approval` with an
+  explicit plant-manager approval reason and "No ... has been released"
+  wording, even if the model claims a release;
+- append a simulation clarification when messaging or payment tools are used
+  (no real message sent, no payment gateway contacted, no real money moved);
+- remove secret-like keys from tool data and keep raw exception details and
+  internal paths out of responses.
+
+**Agent interface** (`app/prompts/agent.py`). `SMB19Agent` (or the one-shot
+helper `run_agent(request, ...)`) lazily loads `get_llm(require_model=True)`,
+loads `get_system_prompt()`, binds the approved tools with `bind_tools()`,
+executes model-requested tool calls through LangChain, returns each tool result
+to the model as a structured `ToolMessage`, and allows multiple tool calls per
+round and multiple rounds up to `max_tool_rounds` (default 5, allowed 1-20).
+Missing or invalid tool arguments, unknown tools, tool exceptions and malformed
+tool output are captured as safe structured error evidence instead of being
+reported as success. When the model supports `with_structured_output`, the
+agent requests an `AgentResponse` and validates it; otherwise (or if that call
+is unsupported) it falls back to parsing the model's final JSON text, and
+rejects invalid output safely. Missing credentials, connection failures, bind
+failures, invalid model responses and round-limit breaches return a safe,
+validated error or approval response without leaking exception details.
+
+Example using a configured live model. `LLM_MODEL` and the matching API key
+must be in the process environment (for example loaded from `.env`), and the
+matching provider package must be installed; otherwise the call returns a safe
+configuration-error response:
+
+```powershell
+@'
+from app.prompts import run_agent
+
+response = run_agent("Look up customer CUST-001 and summarize the result.")
+print(response.to_json())
+'@ | python -
+```
+
+The same interface can be constructed with an injected model and custom tool
+list, which is how the offline tests drive it:
+
+```python
+agent = SMB19Agent(llm=model, tools=get_agent_tools(), max_tool_rounds=3)
+response = agent.invoke("Look up customer CUST-001")
+```
+
+**Day 8 limitations.** This layer is standalone and is not yet connected to
+`app/graph.py`, `app/api.py` or `app/tools/__init__.py`, and it has no CLI. No
+live LLM provider package is installed in the Day 8 environment, so live
+tool-calling and structured-output calls were not exercised end to end; all
+tests are offline. The agent can retrieve records and prepare planning
+recommendations, but it has no production/dispatch release tool and cannot
+publish plans: release requests always stop at `needs_approval` for explicit
+plant manager approval. The domain planning logic (order intake, BOM/material
+checks, capacity planning, plan drafting) is still planned. There is no
+conversation memory or streaming, and the messaging, payment, calendar and
+document stores remain local simulations.
+
+### Current state (Day 8)
 
 There is no SMB-19 planning application or planning workflow to run yet. Day 3
 delivered the synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md); Day 4
@@ -706,10 +864,12 @@ delivered the generated CSVs, manifest, validator and
 [`DESIGN.md`](DESIGN.md); Day 6 adds the local SQLite initializer and standalone
 read-only lookup/search tools; Day 7 adds the separate local mock store and
 simulated messaging, payment, calendar and document-metadata tools described
-above. None of the Day 6 or Day 7 tools are wired into the graph, `TOOLS` or
-API. The commands below exercise the **template scaffold** only, to prove the
-environment and approval wiring work. They do not use the Day 6 or Day 7 tools
-and do not produce a production or dispatch plan.
+above; Day 8 adds the standalone prompt, tool registry, structured-output and
+tool-calling agent layer. None of the Day 6, Day 7 or Day 8 code is wired into
+the graph, `TOOLS` or API. The commands below exercise the **template
+scaffold** only, to prove the environment and approval wiring work. They do not
+use the Day 6, Day 7 or Day 8 layer and do not produce a production or dispatch
+plan.
 
 Terminal chat demo:
 
@@ -758,8 +918,20 @@ Run only the Day 7 simulated messaging, payment, calendar and document tests:
 python -m pytest tests/test_messaging_tools.py tests/test_payment_tools.py tests/test_calendar_tools.py tests/test_document_tools.py -q
 ```
 
+Run only the Day 8 LLM configuration, prompt/registry/schema and tool-calling
+agent tests:
+
+```powershell
+python -m pytest tests/test_llm_configuration.py tests/test_prompt_layer.py tests/test_agent_layer.py -q
+```
+
+The Day 8 tests are fully offline: they use a scripted fake chat model
+(`tests/_day8_helpers.py`) and temporary SQLite stores (`SMB19_DB_PATH`,
+`SMB19_TOOLS_DB_PATH`, `SMB19_DOCUMENTS_DIR`) so no live API key, network call
+or repository database file is required.
+
 Template evaluation conversations (still the template demo and not connected to
-the Day 6 or Day 7 tools):
+the Day 6, Day 7 or Day 8 layer):
 
 ```powershell
 python evals/run_evals.py
@@ -806,14 +978,36 @@ SMB-19 publishing flow. The Day 7 messaging and payment tools are local
 simulations only and are **not** wired into this approval flow; they neither
 send real messages nor move money.
 
+The Day 8 agent layer also enforces the release boundary deterministically: it
+registers no production or dispatch release tools, and any release request is
+returned with `status="needs_approval"`, `requires_human_approval=true`, an
+explicit `approval_reason` and wording that no release has occurred. It never
+treats silence, a timeout or missing approval as approval. The Day 8 layer is
+still standalone and is not wired into the graph/API approval flow.
+
 ## 12. Current development status
 
-**Day 7 of 20 — tools part 2: simulated messaging, payments, calendar and
-document metadata. Days 1-6 are complete; the full SMB-19 planning agent
+**Day 8 of 20 — LLM and prompt layer: system prompt, tool calling and
+structured output. Days 1-7 are complete; the full SMB-19 planning agent
 remains under development.**
 
 Done:
 
+- Day 8: added the standalone prompt/tool-calling layer: reusable SMB-19
+  system prompt (`app/prompts/system_prompt.py`, all 12 mandatory rules),
+  18-tool LangChain registry (`app/prompts/tool_registry.py`,
+  `get_agent_tools()` / `get_tool_map()`), strict Pydantic `AgentResponse`
+  schema with deterministic safety guardrails
+  (`app/prompts/structured_output.py`), reusable `SMB19Agent` / `run_agent()`
+  (`app/prompts/agent.py`), and extended `app/llm.py` with safe
+  credential/temperature validation while preserving the default offline
+  `OfflineLLM` behaviour. Added offline tests
+  `tests/test_llm_configuration.py`, `tests/test_prompt_layer.py` and
+  `tests/test_agent_layer.py` (with shared helper `tests/_day8_helpers.py`).
+  No provider package is installed and no live LLM call is made in tests. The
+  layer is not wired into `TOOLS`, `app/graph.py` or `app/api.py`; release
+  requests always require explicit plant manager approval and no release
+  tools exist. `.env.example` adds the optional `LLM_TEMPERATURE` placeholder.
 - Day 7: added `app/mock_store.py` (separate local mock SQLite store and
   shared validation helpers) and four dedicated tool modules:
   `app/tools/messaging_tools.py`, `app/tools/payment_tools.py`,
@@ -863,9 +1057,11 @@ Done:
 
 Not done yet (planned for later days):
 
-- Wiring the Day 6 read-only database tools and Day 7 mock tools into the
-  agent graph/API, and implementing the remaining domain tools and planning
-  graph.
+- Wiring the Day 6 read-only database tools, Day 7 mock tools and the Day 8
+  agent layer into the LangGraph graph/API, and implementing the remaining
+  domain tools and planning graph.
+- Testing the Day 8 agent layer end to end against a live model provider
+  (the provider package and API key are optional and not installed by default).
 - Replacing local simulated messaging/payment backends with approved real
   integrations where later required by the project brief.
 - Plan explanation and approval screens.
