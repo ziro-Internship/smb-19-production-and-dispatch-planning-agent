@@ -4,15 +4,18 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 4 of 20).**
+> **Project status: under development (Day 6 of 20).**
 > The repository currently contains the Ziro agent scaffold, a working Python
 > environment, the Day 2 problem definition, the Day 3 synthetic data schema
 > ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), the Day 4 synthetic dataset and data
-> card ([`DATA_CARD.md`](DATA_CARD.md)), and this documentation. The SMB-19
-> domain logic — order intake, inventory checks, BOM explosion, capacity
-> planning, dispatch planning and plan publishing — **is not implemented yet**.
-> The template demo graph and tools are placeholders and are clearly labelled as
-> such below.
+> card ([`DATA_CARD.md`](DATA_CARD.md)), the Day 5 agent design
+> ([`DESIGN.md`](DESIGN.md)), the Day 6 local SQLite data-access layer and
+> read-only **database lookup and search** tools, and this documentation. The
+> Day 6 tools are standalone foundations: they are **not yet wired into the
+> LangGraph workflow, `TOOLS`, or the API**. The wider SMB-19 domain logic —
+> order intake, inventory checks, BOM explosion, capacity planning, dispatch
+> planning and plan publishing — **is not implemented yet**. The template demo
+> graph and tools are placeholders and are clearly labelled as such below.
 
 ---
 
@@ -92,6 +95,8 @@ present in the code yet.
 
 | Feature | What it will do | Status |
 |---|---|---|
+| Database lookup (Day 6) | Retrieve one manufacturing record by allowlisted table and primary key from a local read-only SQLite database | Implemented as a standalone core function + optional LangChain wrapper; not wired into the graph/API yet |
+| Database search (Day 6) | Case-insensitive literal text search over approved columns with optional exact-match filters and bounded pagination | Implemented as a standalone core function + optional LangChain wrapper; not wired into the graph/API yet |
 | Order intake | Load and normalize the day's customer orders | Planned |
 | Finished-goods check | Allocate available FG stock to orders | Planned |
 | BOM explosion | Calculate raw-material requirements per order | Planned |
@@ -119,6 +124,7 @@ specification names additional tools.
 | Configuration | python-dotenv, PyYAML | 1.2.4 / 6.0.5 |
 | Tests | pytest, httpx | 9.2.0 / 0.29.0 |
 | Synthetic data | Faker | 40.83.0 |
+| Local database (Day 6) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
 | Model provider | Optional, chosen in `.env` | none installed yet |
 
 Model providers are optional: with `LLM_MODEL` empty the scaffold runs in
@@ -132,18 +138,21 @@ smb-19-production-and-dispatch-planning-agent/
 ├── app/
 │   ├── __init__.py
 │   ├── api.py                    FastAPI app: /health, /chat, /approve
+│   ├── database.py               Day 6 SQLite schema allowlist, read-only connections, CSV initializer
 │   ├── graph.py                  LangGraph agent graph (template demo)
 │   ├── llm.py                    Model selection + offline fallback
 │   ├── state.py                  Graph state (messages, pending action, approval)
 │   ├── prompts/system.md         System prompt (template placeholder)
 │   └── tools/
-│       ├── __init__.py           TOOLS list and NEEDS_APPROVAL set
+│       ├── __init__.py           TOOLS list and NEEDS_APPROVAL set (template tools only)
+│       ├── database_tools.py     Day 6 core lookup/search functions + optional LangChain wrappers
 │       └── example_tool.py       Demo lookup/send tools (template only)
 ├── config/client.yaml            Per-client settings (template placeholder)
 ├── data/
 │   ├── README.md                 Synthetic-data policy
 │   ├── *.csv                     20 generated SMB-19 synthetic tables (Day 4)
 │   ├── generation_manifest.json  Generation provenance, sources and counts
+│   ├── smb19.db                  Optional local SQLite build (generated, git-ignored)
 │   └── sample.json               Demo records generated for the template
 ├── evals/
 │   ├── conversations.yaml        Scripted test conversations (template demo)
@@ -151,15 +160,18 @@ smb-19-production-and-dispatch-planning-agent/
 ├── scripts/
 │   ├── check_env.py              Day 1 environment checker
 │   ├── generate_data.py          Day 4 synthetic data generator
+│   ├── init_db.py                Day 6 SQLite initializer (CSV -> SQLite)
 │   └── validate_data.py          Day 4 dataset validator
 ├── tests/
 │   ├── conftest.py               Makes `import app` work under pytest
 │   ├── test_api.py               API tests
+│   ├── test_database.py          Day 6 database layer/initializer tests
+│   ├── test_database_tools.py    Day 6 lookup/search tool tests
 │   ├── test_environment.py       Day 1 environment checks
 │   ├── test_graph.py             Graph tests
 │   └── test_tools.py             Tool tests
 ├── .env.example                  Placeholder configuration (no secrets)
-├── .gitignore                    Excludes .env, .venv, caches, media
+├── .gitignore                    Excludes .env, .venv, caches, media, local DB files
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
@@ -174,10 +186,15 @@ smb-19-production-and-dispatch-planning-agent/
 ```
 
 `PROBLEM.md` is complete for Day 2, [`DATA_SCHEMA.md`](DATA_SCHEMA.md) is
-complete for Day 3 as a design document, and Day 4 adds the generated synthetic
-dataset plus [`DATA_CARD.md`](DATA_CARD.md); no SMB-19 domain logic is
-implemented yet. `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are still template
-placeholders and will be filled in on their respective days.
+complete for Day 3 as a design document, Day 4 adds the generated synthetic
+dataset plus [`DATA_CARD.md`](DATA_CARD.md), and Day 5 documents the agent
+architecture in [`DESIGN.md`](DESIGN.md). Day 6 adds the local SQLite data
+layer, initializer and read-only lookup/search tools described in section 10.
+The planning workflow itself (order intake, inventory/BOM/capacity planning,
+drafting and publishing plans) is not implemented yet, and the new database
+tools are not yet connected to the template graph or API. `EVALS.md` and
+`ADOPTION.md` are still template placeholders and will be filled in on their
+respective days.
 
 ## 7. Python environment setup (Windows)
 
@@ -256,6 +273,7 @@ placeholders only.
 | Variable | Required? | Purpose |
 |---|---|---|
 | `LLM_MODEL` | No | Provider and model, e.g. `google_genai:gemini-2.5-flash`. Empty = offline mode. |
+| `SMB19_DB_PATH` | No | Local SQLite database path for the Day 6 read-only tools. Empty = `data/smb19.db`. The database must be initialized separately (section 10). |
 | `GOOGLE_API_KEY` | Only for Gemini | Google AI API key |
 | `OPENAI_API_KEY` | Only for OpenAI | OpenAI API key |
 | `GROQ_API_KEY` | Only for Groq | Groq API key |
@@ -268,6 +286,11 @@ Rules:
 - Use one provider, not several.
 - Keep real keys only in `.env`, never in code, docs, issues or chat.
 - The scaffold runs offline with no keys at all; tests do not need them.
+- `SMB19_DB_PATH` is read from the process environment. The API and terminal
+  demo load `.env` at startup; for standalone scripts, either export the
+  variable in your shell (for example
+  `$env:SMB19_DB_PATH = "C:\path\to\smb19.db"` in PowerShell) or pass a path
+  explicitly to the core functions / `scripts/init_db.py --db`.
 
 ## 10. Running the project
 
@@ -285,14 +308,164 @@ The optional `--use-llm` flag enriches narrative fields using the existing
 no model is configured. See [`DATA_CARD.md`](DATA_CARD.md) for provenance,
 field sources, counts, limitations and validation results.
 
-### Current state (Day 4)
+### Local SQLite database (Day 6)
 
-There is no SMB-19 planning application to run yet. Day 3 delivered the
-synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md); Day 4 delivered
-the generated CSVs, manifest, validator and [`DATA_CARD.md`](DATA_CARD.md).
-The commands below exercise the **template scaffold** only, to prove the
-environment and approval wiring work. They do not produce a production or
-dispatch plan.
+The synthetic dataset is stored as 20 CSV files in `data/`. Day 6 adds a local
+SQLite database for safe read-only lookup and search. The CSVs remain the
+source of truth and are never modified. The SQLite database is a local
+generated artifact (listed in `.gitignore`) and is **not created automatically**
+by the lookup or search tools: initialize it separately.
+
+From the repository root with the virtual environment active:
+
+```powershell
+python scripts/init_db.py
+# Optional: choose another location, or rebuild an existing database
+python scripts/init_db.py --db C:\temp\smb19.db
+python scripts/init_db.py --force
+```
+
+The initializer:
+
+- reads the 20 CSVs in `data/` (or `--data-dir DIR`), opening them read-only;
+- creates the 20 tables with schema-derived primary keys, unique constraints,
+  foreign keys, enum/range checks and `ON DELETE RESTRICT` rules;
+- builds the database in a temporary file and atomically replaces the target
+  only after all tables load, FK and integrity checks pass, and row counts
+  match `data/generation_manifest.json` (448 rows across 20 tables for the
+  Day 4 dataset);
+- refuses to overwrite an existing target unless `--force` is passed;
+- resolves the target from `--db`, then `SMB19_DB_PATH`, then the default
+  `data/smb19.db`.
+
+If the database file is missing, lookup/search return a structured
+`database_error` (`database_not_found`) and do not create the file. If a table
+is missing from an existing database they return `database_error`
+(`table_missing`).
+
+### Database lookup and search tools (Day 6)
+
+The Day 6 tools live in `app/tools/database_tools.py`; the schema allowlist,
+read-only connection helper and CSV initializer live in `app/database.py`.
+They are **standalone foundations**: they are not added to
+`app/tools/__init__.py` (`TOOLS`), not used by `app/graph.py`, and not exposed
+through `app/api.py`. The template tools `lookup_record` and `send_message` in
+`app/tools/example_tool.py` remain separate demo placeholders.
+
+The module has three clearly separated parts:
+
+- **Core Python functions** (callable directly and independently testable,
+  without invoking LangChain):
+  `lookup_record_by_pk(table, record_id, *, pk_column=None, db_path=None)` and
+  `search_records(table, query="", *, columns=None, filters=None, limit=20, offset=0, db_path=None)`.
+- **Optional LangChain wrappers**: `lookup_manufacturing_record` and
+  `search_manufacturing_records` (decorated with `@tool`). They return the same
+  result as a JSON string and use only the configured database path
+  (`SMB19_DB_PATH` or `data/smb19.db`); callers cannot pass `db_path`.
+- **Existing template tools**: `lookup_record` and `send_message` (unchanged).
+
+Both tools return the same predictable envelope:
+
+```json
+{
+  "ok": true,
+  "status": "ok",
+  "data": {},
+  "error": null
+}
+```
+
+`status` is one of `ok`, `not_found`, `invalid_input` or `database_error`.
+Error messages never include SQL statements, database paths, credentials or
+raw exception details.
+
+**Lookup** — retrieve one row by schema primary key:
+
+- table names are checked against the explicit 20-table allowlist derived from
+  [`DATA_SCHEMA.md`](DATA_SCHEMA.md);
+- `pk_column`, if supplied, must exactly match that table's schema primary key
+  (for example `customer_id` for `customers`, `order_id` for
+  `customer_orders`);
+- `record_id` is bound as a SQL parameter; empty, non-text, over-length or
+  null-byte values are rejected as `invalid_input`;
+- success data is `{"table", "primary_key", "record"}`, where `record` contains
+  every schema column in schema order;
+- a missing record is distinct from an error: `status="not_found"`,
+  `data=null`, error code `not_found`;
+- supports `customers`, `customer_orders`, `products`, `raw_materials`,
+  `machines`, `production_plans`, `dispatch_plans` and all other schema tables.
+
+**Search** — literal, case-insensitive substring search with optional filters
+and bounded pagination:
+
+- `columns` optionally restricts matching to one or more approved searchable
+  columns for the table; the default is that table's approved searchable list;
+- text matching is `instr(LOWER(CAST(col AS TEXT)), LOWER(?)) > 0`, OR-ed across
+  the selected columns, so `%` and `_` are treated as literal characters, not
+  wildcards; SQLite's `LOWER` is case-insensitive for ASCII text;
+- `filters` is an optional object of approved filterable columns to scalar
+  values; filters are AND-ed with exact equality, types are checked (`INTEGER`
+  columns require integers; `TEXT` columns require non-empty text; enum values
+  must be allowed schema values);
+- an empty or whitespace-only `query` with no filters returns `ok` with no
+  records; with filters it performs a filter-only search;
+- `limit` is bounded to 1-100 (default 20); `offset` is 0-1,000,000 (default 0);
+  results are ordered by primary key, using a `limit + 1` lookahead to report
+  `has_more`;
+- no matches is `ok` with an empty `records` list;
+- success data is `{"table", "records", "count", "limit", "offset", "has_more", "query", "search_columns", "filters"}`;
+- arbitrary table names, column names, SQL fragments and filter columns are
+  rejected against strict allowlists, and all values are parameterized.
+
+Lookup and search always open the database read-only (`mode=ro` plus
+`PRAGMA query_only = ON`).
+
+Example core usage from the repository root after initializing the default
+database:
+
+```powershell
+@'
+from app.tools.database_tools import lookup_record_by_pk, search_records
+
+print(lookup_record_by_pk("customers", "CUST-001"))
+print(lookup_record_by_pk("customer_orders", "ORD-2026-004", pk_column="order_id"))
+print(search_records("customers", "pune", filters={"status": "active"}, limit=10))
+print(search_records("customer_orders", "", filters={"status": "in_planning"}))
+print(search_records("machines", "CNC", columns=["machine_name", "machine_type"], limit=5))
+'@ | python -
+```
+
+Pass `db_path="C:\temp\smb19.db"` (or a `Path`) to the core functions to use a
+different database. To use a non-default database through the LangChain
+wrappers, set `SMB19_DB_PATH` first (the wrappers read the configured path and
+return JSON strings):
+
+```powershell
+@'
+import json, os
+os.environ["SMB19_DB_PATH"] = r"C:\temp\smb19.db"
+from app.tools.database_tools import lookup_manufacturing_record, search_manufacturing_records
+
+print(json.loads(lookup_manufacturing_record.invoke(
+    {"table": "products", "record_id": "PROD-001"}
+)))
+print(json.loads(search_manufacturing_records.invoke(
+    {"table": "raw_materials", "query": "steel", "filters": {"status": "active"}}
+)))
+'@ | python -
+```
+
+### Current state (Day 6)
+
+There is no SMB-19 planning application or planning workflow to run yet. Day 3
+delivered the synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md); Day 4
+delivered the generated CSVs, manifest, validator and
+[`DATA_CARD.md`](DATA_CARD.md); Day 5 documented the agent architecture in
+[`DESIGN.md`](DESIGN.md); Day 6 adds the local SQLite initializer and standalone
+read-only lookup/search tools described above. Those tools are not wired into
+the graph or API. The commands below exercise the **template scaffold** only,
+to prove the environment and approval wiring work. They do not use the Day 6
+database tools and do not produce a production or dispatch plan.
 
 Terminal chat demo:
 
@@ -322,8 +495,23 @@ it. Do not treat those future commands as available today.
 
 ### Tests and evals
 
+Run all tests (they use temporary SQLite databases and require no network
+access or live LLM):
+
 ```powershell
 python -m pytest -q
+```
+
+Run only the Day 6 database layer and lookup/search tool tests:
+
+```powershell
+python -m pytest tests/test_database.py tests/test_database_tools.py -q
+```
+
+Template evaluation conversations (still the template demo and not connected to
+the Day 6 database tools):
+
+```powershell
 python evals/run_evals.py
 ```
 
@@ -368,12 +556,23 @@ SMB-19 publishing flow.
 
 ## 12. Current development status
 
-**Day 4 of 20 — synthetic dataset generation and data card. Day 1 repository
-and environment setup, Day 2 problem definition and Day 3 schema design are
-complete; the SMB-19 agent remains under development.**
+**Day 6 of 20 — database lookup and search tools. Days 1-5 (repository and
+environment setup, problem definition, schema design, synthetic dataset and
+agent architecture design) are complete; the full SMB-19 planning agent remains
+under development.**
 
 Done:
 
+- Day 6: added `app/database.py` (explicit 20-table schema allowlist,
+  read-only SQLite connections, atomic CSV -> SQLite initializer),
+  `app/tools/database_tools.py` (core lookup/search functions plus optional
+  LangChain wrappers), `scripts/init_db.py`, and tests
+  `tests/test_database.py` / `tests/test_database_tools.py`. The lookup/search
+  tools are standalone and are **not wired into `TOOLS`, `app/graph.py` or
+  `app/api.py` yet**. Local SQLite files are git-ignored and the source CSVs
+  are unchanged.
+- Day 5: [`DESIGN.md`](DESIGN.md) completed with the LangGraph agent
+  architecture design (graph, state, tools and approval flow).
 - Day 4: generated 448 rows across 20 UTF-8 CSV tables in `data/` plus
   `generation_manifest.json` with Faker `en_IN` (seed 42), deterministic
   offline templates, an optional `.env`/`app.llm` narrative enrichment path, a
@@ -401,7 +600,8 @@ Done:
 
 Not done yet (planned for later days):
 
-- Domain tools and planning graph.
+- Wiring the Day 6 read-only database tools into the agent graph/API, and the
+  remaining domain tools and planning graph.
 - Plan explanation and approval screens.
 - Evaluation conversations for planning quality.
 - Deployment and adoption kit.
