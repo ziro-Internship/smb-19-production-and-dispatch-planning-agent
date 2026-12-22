@@ -1,0 +1,5 @@
+work_centre_id,work_centre_code,work_centre_name,work_centre_type,status,description,created_at,updated_at
+WC-001,CNC-MACH,CNC Machining,cnc,active,"Fictional CNC milling and machining work centre for housings, brackets and flanges.",2026-11-20T09:00:00,2026-12-01T09:00:00
+WC-002,CNC-TURN,CNC Turning,cnc,active,"Fictional CNC turning work centre for shafts, spacers and actuator links.",2026-11-20T09:00:00,2026-12-01T09:00:00
+WC-003,ASM-TEST,Assembly & Testing,assembly,active,"Fictional assembly, fitting and pressure-test work centre.",2026-11-20T09:00:00,2026-12-01T09:00:00
+WC-004,FIN-PACK,Finishing & Packing,assembly,active,"Fictional final inspection, kitting and packing work centre.",2026-11-20T09:00:00,2026-12-01T09:00:00

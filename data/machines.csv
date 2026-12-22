@@ -1,0 +1,10 @@
+machine_id,machine_code,machine_name,work_centre_id,machine_type,status,notes,created_at,updated_at
+MCH-001,CNC-MILL-01,CNC Vertical Mill 01,WC-001,cnc,active,Fictional 3-axis CNC vertical mill used for aluminium and stainless components.,2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-002,CNC-MILL-02,CNC Vertical Mill 02,WC-001,cnc,active,Fictional 3-axis CNC vertical mill with an extended tool carousel.,2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-003,CNC-MILL-OLD,Legacy CNC Mill 03,WC-001,cnc,retired,Fictional legacy mill retired from planning and kept for asset history.,2026-11-20T09:00:00,2026-11-30T15:00:00
+MCH-004,CNC-LATHE-01,CNC Lathe 01,WC-002,cnc,active,Fictional two-axis CNC lathe for steel shafts and turned bodies.,2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-005,CNC-TURN-03,CNC Turn-Mill Centre 03,WC-002,cnc,active,Fictional turn-mill centre for spacers and secondary turning work.,2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-006,ASM-BENCH-01,Assembly Bench 01,WC-003,assembly,active,Fictional assembly bench with torque tools and a pressure-test fixture.,2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-007,ASM-BENCH-02,Assembly Bench 02,WC-003,assembly,active,"Fictional assembly bench used for actuator links, flanges and kitting.",2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-008,PACK-LINE-01,Finishing & Packing Line 01,WC-004,assembly,active,"Fictional inspection, coating-check and export-packing line.",2026-11-20T09:00:00,2026-12-21T16:00:00
+MCH-009,PACK-LINE-02,Finishing & Packing Line 02,WC-004,assembly,maintenance,Fictional packing line under planned overhaul; unavailable for release.,2026-11-20T09:00:00,2026-12-21T16:00:00

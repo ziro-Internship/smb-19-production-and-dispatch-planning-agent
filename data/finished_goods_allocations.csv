@@ -1,0 +1,15 @@
+allocation_id,order_line_id,inventory_id,quantity_allocated,status,allocated_at,released_at,notes
+FGA-001,ORDL-006,FGI-001,15,allocated,2026-12-22T07:10:00,,Fictional reservation: covers the 15-unit stock portion of ORDL-006 from FG Store A.
+FGA-002,ORDL-002,FGI-005,4,allocated,2026-12-21T07:30:00,,Fictional reservation: covers the stock portion of historical mixed line ORDL-002.
+FGA-003,ORDL-003,FGI-003,15,allocated,2026-12-21T07:30:00,,Fictional reservation: covers the stock-only historical line ORDL-003.
+FGA-004,ORDL-004,FGI-004,10,allocated,2026-12-21T07:30:00,,Fictional reservation: covers the first split-delivery line ORDL-004.
+FGA-005,ORDL-007,FGI-003,10,allocated,2026-12-22T07:10:00,,Fictional reservation: covers the 10-unit stock portion of ORDL-007 from FG Store A.
+FGA-006,ORDL-010,FGI-003,45,allocated,2026-12-22T07:10:00,,Fictional reservation: first 45 units of ORDL-010 from FG Store A.
+FGA-007,ORDL-010,FGI-004,5,allocated,2026-12-22T07:10:00,,Fictional reservation: remaining 5 units of ORDL-010 from FG Store B.
+FGA-008,ORDL-022,FGI-001,4,allocated,2026-12-22T08:35:00,,Fictional reservation: partial stock cover for ORDL-022; balance 8 units still to plan.
+FGA-009,ORDL-011,FGI-008,20,allocated,2026-12-22T08:20:00,,Fictional reservation: full stock cover for next-day draft dispatch line ORDL-011.
+FGA-010,ORDL-018,FGI-009,20,allocated,2026-12-23T08:30:00,,Fictional reservation: full stock cover for ORDL-018; earlier dispatch plan was rejected.
+FGA-011,ORDL-019,FGI-010,12,allocated,2026-12-24T16:10:00,,Fictional reservation: full stock cover for ORDL-019; ready under an approved dispatch plan.
+FGA-012,ORDL-020,FGI-006,10,allocated,2026-12-23T08:45:00,,Fictional reservation: full stock cover for ORDL-020; first dispatch plan version cancelled.
+FGA-013,ORDL-017,FGI-007,10,cancelled,2026-12-11T10:00:00,2026-12-12T11:00:00,Fictional cancelled reservation: order ORD-2026-011 was cancelled.
+FGA-014,ORDL-015,FGI-009,3,released,2026-12-22T07:00:00,2026-12-22T08:00:00,Fictional released reservation: trial hold on ORDL-015 released back to stock.

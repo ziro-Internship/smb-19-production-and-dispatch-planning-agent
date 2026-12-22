@@ -1,0 +1,6 @@
+approver_id,full_name,role,email,is_active,created_at
+USR-001,Anirudh Choudhury (Fictional),production_planner,anirudh.choudhury@smb19-fictional.example,1,2026-11-01T09:00:00
+USR-002,Damyanti Khatri (Fictional),operations_manager,damyanti.khatri@smb19-fictional.example,1,2026-11-01T09:00:00
+USR-003,Wridesh Brar (Fictional),business_owner,wridesh.brar@smb19-fictional.example,1,2026-11-01T09:00:00
+USR-004,Vedika Biswas (Fictional),production_planner,vedika.biswas@smb19-fictional.example,0,2026-11-01T09:00:00
+USR-005,Kabir Soman (Fictional),operations_manager,kabir.soman@smb19-fictional.example,1,2026-11-01T09:00:00

@@ -1,0 +1,8 @@
+plan_id,plan_date,version_no,status,generated_by,created_at,submitted_at,released_at,released_by_approver_id,supersedes_plan_id,summary
+PP-2026-12-21-001,2026-12-21,1,released,agent,2026-12-20T18:00:00,2026-12-20T18:15:00,2026-12-21T07:00:00,USR-002,,Fictional released plan for 2026-12-21 covering historical lines ORDL-001 and ORDL-002.
+PP-2026-12-22-001,2026-12-22,1,superseded,agent,2026-12-22T06:45:00,2026-12-22T06:55:00,,,,Fictional superseded version 1 for 2026-12-22; reviewer asked for readiness and material explanation changes.
+PP-2026-12-22-002,2026-12-22,2,released,agent,2026-12-22T07:20:00,2026-12-22T07:30:00,2026-12-22T08:00:00,USR-002,PP-2026-12-22-001,Fictional released version 2 for 2026-12-22 covering ORDL-005 to ORDL-009 after reviewer-requested changes.
+PP-2026-12-23-001,2026-12-23,1,draft,agent,2026-12-22T08:40:00,,,,,Fictional draft plan for 2026-12-23; brass-bushing shortage blocks ORDL-012 while ORDL-013 remains planned.
+PP-2026-12-24-001,2026-12-24,1,rejected,agent,2026-12-23T10:00:00,2026-12-23T10:15:00,,,,Fictional rejected plan for 2026-12-24 covering ORDL-014; reviewer requested a revised customer quantity.
+PP-2026-12-25-001,2026-12-25,1,approved,agent,2026-12-24T16:45:00,2026-12-24T17:00:00,,,,Fictional approved plan for 2026-12-25 covering ORDL-015; explicit release action is still pending.
+PP-2026-12-26-001,2026-12-26,1,cancelled,agent,2026-12-25T09:30:00,,,,,Fictional cancelled draft for 2026-12-26 after order ORD-2026-010 moved to on-hold.

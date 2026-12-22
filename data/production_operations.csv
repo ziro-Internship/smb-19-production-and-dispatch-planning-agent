@@ -1,0 +1,17 @@
+operation_id,product_id,sequence_no,operation_name,work_centre_id,run_time_minutes_per_unit,setup_minutes,notes
+OP-001,PROD-001,10,CNC machining,WC-001,12.00,20,Fictional routing: mill bracket profile and mounting holes.
+OP-002,PROD-001,20,Assembly and inspection,WC-003,5.00,10,Fictional routing: fit fastener kit and inspect bracket.
+OP-003,PROD-002,10,CNC turning,WC-002,8.00,15,Fictional routing: turn the steel component for the kit.
+OP-004,PROD-002,20,Assembly and packing,WC-004,10.00,12,"Fictional routing: kit, inspect and pack the assembly set."
+OP-005,PROD-003,10,CNC turning,WC-002,15.00,25,Fictional routing: turn and finish the drive shaft.
+OP-006,PROD-003,20,Final inspection and packing,WC-004,4.00,10,Fictional routing: final gauging and packing of the shaft.
+OP-007,PROD-004,10,CNC machining,WC-001,14.00,25,Fictional routing: machine the hydraulic valve housing.
+OP-008,PROD-004,20,Assembly and pressure testing,WC-003,8.00,15,Fictional routing: fit seals and pressure-test the housing.
+OP-009,PROD-005,10,CNC turning,WC-002,9.00,20,Fictional routing: turn the steel spacer body.
+OP-010,PROD-005,20,Assembly and kitting,WC-004,6.00,12,Fictional routing: pack spacers and fasteners as a kit.
+OP-011,PROD-006,10,CNC machining,WC-001,11.00,18,Fictional routing: machine the coupling flange and bush seat.
+OP-012,PROD-006,20,Deburring and inspection,WC-003,4.00,10,"Fictional routing: press bushing, deburr and inspect flange."
+OP-013,PROD-007,10,CNC machining,WC-001,10.00,18,Fictional single-step routing: machine and inspect sensor plate.
+OP-014,PROD-008,10,CNC turning,WC-002,13.00,22,Fictional routing: turn the actuator link body.
+OP-015,PROD-008,20,Assembly and test,WC-003,7.00,14,"Fictional routing: fit seal kit, bushing and grease sachet."
+OP-016,PROD-009,10,Legacy manual machining,WC-001,20.00,30,Fictional legacy routing retained for inactive product history.

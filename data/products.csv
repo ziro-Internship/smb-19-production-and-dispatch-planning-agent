@@ -1,0 +1,10 @@
+product_id,product_code,product_name,description,unit_of_measure,status,created_at,updated_at
+PROD-001,FG-BRK-A,Machined Mounting Bracket A,Fictional CNC-machined aluminium bracket with powder-coated finish and fastener kit.,pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-002,FG-ASY-B,Assembly Kit B,"Fictional assembly kit combining a turned steel component, fasteners, powder coating and export carton.",set,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-003,FG-SHF-C,Precision Drive Shaft C,Fictional turned EN8 steel drive shaft with powder-coated finish and final inspection.,pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-004,FG-VLV-D,Hydraulic Valve Housing D,"Fictional CNC-machined aluminium valve housing with seal kit, fasteners and pressure-test step.",pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-005,FG-SPC-E,Gearbox Spacer Kit E,Fictional CNC-turned steel spacer kit packed with fasteners in an export carton.,set,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-006,FG-FLG-F,Pump Coupling Flange F,Fictional machined aluminium coupling flange with brass bushing and powder-coated finish.,pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-007,FG-PLT-G,Sensor Mounting Plate G,Fictional stainless-steel sensor mounting plate with fasteners and powder-coated finish.,pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-008,FG-LNK-H,Valve Actuator Link H,"Fictional turned steel actuator link assembly with seal kit, brass bushing and grease sachet.",set,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+PROD-009,FG-LEG-I,Legacy Bracket I,Fictional discontinued bracket retained in master data for historical reference only.,pcs,inactive,2026-11-20T09:00:00,2026-12-10T12:00:00

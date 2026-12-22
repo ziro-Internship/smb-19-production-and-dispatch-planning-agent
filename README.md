@@ -4,10 +4,11 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 3 of 20).**
+> **Project status: under development (Day 4 of 20).**
 > The repository currently contains the Ziro agent scaffold, a working Python
 > environment, the Day 2 problem definition, the Day 3 synthetic data schema
-> ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), and this documentation. The SMB-19
+> ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), the Day 4 synthetic dataset and data
+> card ([`DATA_CARD.md`](DATA_CARD.md)), and this documentation. The SMB-19
 > domain logic — order intake, inventory checks, BOM explosion, capacity
 > planning, dispatch planning and plan publishing — **is not implemented yet**.
 > The template demo graph and tools are placeholders and are clearly labelled as
@@ -141,13 +142,16 @@ smb-19-production-and-dispatch-planning-agent/
 ├── config/client.yaml            Per-client settings (template placeholder)
 ├── data/
 │   ├── README.md                 Synthetic-data policy
+│   ├── *.csv                     20 generated SMB-19 synthetic tables (Day 4)
+│   ├── generation_manifest.json  Generation provenance, sources and counts
 │   └── sample.json               Demo records generated for the template
 ├── evals/
 │   ├── conversations.yaml        Scripted test conversations (template demo)
 │   └── run_evals.py              Eval runner
 ├── scripts/
 │   ├── check_env.py              Day 1 environment checker
-│   └── generate_data.py          Synthetic data generator
+│   ├── generate_data.py          Day 4 synthetic data generator
+│   └── validate_data.py          Day 4 dataset validator
 ├── tests/
 │   ├── conftest.py               Makes `import app` work under pytest
 │   ├── test_api.py               API tests
@@ -169,10 +173,11 @@ smb-19-production-and-dispatch-planning-agent/
 └── DAY1_SETUP_REPORT.md          Day 1 setup evidence
 ```
 
-`PROBLEM.md` is complete for Day 2 and [`DATA_SCHEMA.md`](DATA_SCHEMA.md) is
-complete for Day 3 as a design document; no SMB-19 domain logic is implemented
-yet. `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are still template placeholders
-and will be filled in on their respective days.
+`PROBLEM.md` is complete for Day 2, [`DATA_SCHEMA.md`](DATA_SCHEMA.md) is
+complete for Day 3 as a design document, and Day 4 adds the generated synthetic
+dataset plus [`DATA_CARD.md`](DATA_CARD.md); no SMB-19 domain logic is
+implemented yet. `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are still template
+placeholders and will be filled in on their respective days.
 
 ## 7. Python environment setup (Windows)
 
@@ -266,12 +271,28 @@ Rules:
 
 ## 10. Running the project
 
-### Current state (Day 3)
+### Synthetic dataset (Day 4)
 
-There is no SMB-19 planning application to run yet. The Day 3 deliverable is
-the synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md). The commands
-below exercise the **template scaffold** only, to prove the environment and
-approval wiring work. They do not produce a production or dispatch plan.
+The 20-table synthetic dataset can be regenerated and validated offline:
+
+```powershell
+python scripts/generate_data.py
+python scripts/validate_data.py
+```
+
+The optional `--use-llm` flag enriches narrative fields using the existing
+`.env` / `app.llm` configuration and falls back to deterministic templates when
+no model is configured. See [`DATA_CARD.md`](DATA_CARD.md) for provenance,
+field sources, counts, limitations and validation results.
+
+### Current state (Day 4)
+
+There is no SMB-19 planning application to run yet. Day 3 delivered the
+synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md); Day 4 delivered
+the generated CSVs, manifest, validator and [`DATA_CARD.md`](DATA_CARD.md).
+The commands below exercise the **template scaffold** only, to prove the
+environment and approval wiring work. They do not produce a production or
+dispatch plan.
 
 Terminal chat demo:
 
@@ -347,12 +368,18 @@ SMB-19 publishing flow.
 
 ## 12. Current development status
 
-**Day 3 of 20 — synthetic data design. Day 1 repository and environment setup
-and Day 2 problem definition are complete; the SMB-19 agent remains under
-development.**
+**Day 4 of 20 — synthetic dataset generation and data card. Day 1 repository
+and environment setup, Day 2 problem definition and Day 3 schema design are
+complete; the SMB-19 agent remains under development.**
 
 Done:
 
+- Day 4: generated 448 rows across 20 UTF-8 CSV tables in `data/` plus
+  `generation_manifest.json` with Faker `en_IN` (seed 42), deterministic
+  offline templates, an optional `.env`/`app.llm` narrative enrichment path, a
+  validator (`scripts/validate_data.py`), and [`DATA_CARD.md`](DATA_CARD.md)
+  covering provenance, counts, validation, limitations and usage.
+  `data/sample.json` remains untouched template demo data.
 - Day 3: [`DATA_SCHEMA.md`](DATA_SCHEMA.md) completed with 20 table
   definitions covering customers, orders, products, BOM, RM/FG inventory,
   work centres and machines, machine capacity, production operations,
@@ -374,7 +401,6 @@ Done:
 
 Not done yet (planned for later days):
 
-- Synthetic SMB-19 dataset, generator updates and data card (Day 4).
 - Domain tools and planning graph.
 - Plan explanation and approval screens.
 - Evaluation conversations for planning quality.

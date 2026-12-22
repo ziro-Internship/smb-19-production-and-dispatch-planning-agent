@@ -1,0 +1,11 @@
+material_id,material_code,material_name,specification,unit_of_measure,status,created_at,updated_at
+RM-001,AL-6061-BAR,Aluminium Alloy Bar 6061-T6,"20 mm extruded bar, fictional grade",kg,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-002,EN8-BAR,Carbon Steel Round Bar EN8,"25 mm peeled bar, fictional grade",kg,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-003,FAST-M8-KIT,M8 Fastener Kit,"Hex bolt, nut and washer set, zinc plated, fictional",pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-004,PC-SLATE,Powder Coat Slate Grey,"Epoxy polyester powder coat, fictional shade",kg,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-005,SS304-SHEET,Stainless Steel Sheet 304,"2 mm sheet, fictional grade",kg,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-006,SEAL-NBR-32,NBR Seal Kit 32 mm,"Nitrile O-ring and gasket set, fictional",set,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-007,CARTON-5PLY,5-Ply Export Carton,"450 x 300 x 250 mm corrugated carton, fictional",pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-008,BRASS-BUSH-16,Brass Bushing 16 mm,"Cast brass bush, 16 mm ID, fictional",pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-009,LUBE-EP2-SACHET,EP2 Grease Sachet,"50 g lithium grease sachet, fictional",pcs,active,2026-11-20T09:00:00,2026-12-01T09:00:00
+RM-010,PRIMER-LEGACY,Legacy Red Oxide Primer,"Discontinued solvent primer, fictional",L,inactive,2026-11-20T09:00:00,2026-12-15T09:00:00

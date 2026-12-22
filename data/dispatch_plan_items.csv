@@ -1,0 +1,15 @@
+dispatch_item_id,dispatch_plan_id,order_line_id,product_id,quantity_planned,source,production_plan_item_id,ready_at,status,notes
+DPI-001,DP-2026-12-21-001,ORDL-001,PROD-001,20,production,PPI-004,2026-12-21T15:00:00,dispatched,"Fictional dispatch: 20 units from the final assembly operation, which ended at 14:20."
+DPI-002,DP-2026-12-21-001,ORDL-002,PROD-003,12,mixed,PPI-003,2026-12-21T12:00:00,dispatched,"Fictional dispatch: 4 units from FGI-005 (FGA-002) plus 8 units from linked final operation, which ended at 11:17."
+DPI-003,DP-2026-12-21-001,ORDL-003,PROD-002,15,finished_goods,,2026-12-21T08:00:00,dispatched,Fictional dispatch: 15 units reserved from FGI-003 under FGA-003.
+DPI-004,DP-2026-12-21-001,ORDL-004,PROD-002,10,finished_goods,,2026-12-21T08:00:00,dispatched,Fictional dispatch: 10 units reserved from FGI-004 under FGA-004.
+DPI-005,DP-2026-12-22-001,ORDL-010,PROD-002,50,finished_goods,,2026-12-22T08:00:00,planned,Fictional dispatch: 45 units from FGI-003 (FGA-006) plus 5 units from FGI-004 (FGA-007).
+DPI-006,DP-2026-12-22-001,ORDL-006,PROD-001,40,mixed,PPI-018,2026-12-22T16:30:00,planned,"Fictional dispatch: 15 units from FGI-001 (FGA-001) plus 25 units from linked final operation, which ends at 15:45."
+DPI-007,DP-2026-12-22-001,ORDL-007,PROD-002,20,mixed,PPI-023,2026-12-22T20:30:00,planned,"Fictional dispatch: 10 units from FGI-003 (FGA-005) plus 10 units from linked final operation, which ends at 20:12."
+DPI-008,DP-2026-12-22-002,ORDL-010,PROD-002,50,finished_goods,,2026-12-22T08:00:00,planned,Fictional dispatch: 45 units from FGI-003 (FGA-006) plus 5 units from FGI-004 (FGA-007).
+DPI-009,DP-2026-12-22-002,ORDL-006,PROD-001,40,mixed,PPI-018,2026-12-22T16:30:00,planned,"Fictional dispatch: 15 units from FGI-001 (FGA-001) plus 25 units from linked final operation, which ends at 15:45."
+DPI-010,DP-2026-12-22-002,ORDL-007,PROD-002,20,mixed,PPI-023,2026-12-22T20:30:00,planned,"Fictional dispatch: 10 units from FGI-003 (FGA-005) plus 10 units from linked final operation, which ends at 20:12."
+DPI-011,DP-2026-12-23-001,ORDL-011,PROD-006,20,finished_goods,,2026-12-23T08:00:00,planned,Fictional dispatch: 20 units reserved from FGI-008 under FGA-009.
+DPI-012,DP-2026-12-24-001,ORDL-018,PROD-007,20,finished_goods,,2026-12-24T08:00:00,cancelled,Fictional dispatch: 20 units reserved from FGI-009 under FGA-010; item cancelled with the rejected plan.
+DPI-013,DP-2026-12-25-001,ORDL-019,PROD-008,12,finished_goods,,2026-12-25T08:00:00,ready,Fictional dispatch: 12 units reserved from FGI-010 under FGA-011 and physically ready.
+DPI-014,DP-2026-12-26-001,ORDL-020,PROD-004,10,finished_goods,,2026-12-26T08:00:00,cancelled,Fictional dispatch: 10 units reserved from FGI-006 under FGA-012; item cancelled with the draft plan.

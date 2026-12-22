@@ -1,0 +1,145 @@
+capacity_id,machine_id,capacity_date,shift_code,available_minutes,planned_downtime_minutes,status,notes,updated_at
+CAP-001,MCH-001,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-002,MCH-001,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-003,MCH-001,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-004,MCH-002,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-005,MCH-002,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-006,MCH-002,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-007,MCH-004,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-008,MCH-004,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-009,MCH-004,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-010,MCH-005,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-011,MCH-005,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-012,MCH-005,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-013,MCH-006,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-014,MCH-006,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-015,MCH-006,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-016,MCH-007,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-017,MCH-007,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-018,MCH-007,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-019,MCH-008,2026-12-21,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-020,MCH-008,2026-12-21,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-21T06:00:00
+CAP-021,MCH-008,2026-12-21,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-21T06:00:00
+CAP-022,MCH-009,2026-12-21,A,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-21T06:00:00
+CAP-023,MCH-009,2026-12-21,B,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-21T06:00:00
+CAP-024,MCH-009,2026-12-21,C,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-21T06:00:00
+CAP-025,MCH-001,2026-12-22,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-026,MCH-001,2026-12-22,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-027,MCH-001,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-028,MCH-002,2026-12-22,A,420,60,available,Fictional capacity: preventive tooling calibration removed 60 minutes from shift A.,2026-12-22T06:00:00
+CAP-029,MCH-002,2026-12-22,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-030,MCH-002,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-031,MCH-004,2026-12-22,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-032,MCH-004,2026-12-22,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-033,MCH-004,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-034,MCH-005,2026-12-22,A,0,480,maintenance,Fictional capacity: Turn-Mill Centre 03 calibration block for shift A.,2026-12-22T06:00:00
+CAP-035,MCH-005,2026-12-22,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-036,MCH-005,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-037,MCH-006,2026-12-22,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-038,MCH-006,2026-12-22,B,360,120,available,Fictional capacity: compressed-air line inspection removed 120 minutes from shift B.,2026-12-22T06:00:00
+CAP-039,MCH-006,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-040,MCH-007,2026-12-22,A,0,480,maintenance,Fictional capacity: Assembly Bench 02 under preventive maintenance for shift A.,2026-12-22T06:00:00
+CAP-041,MCH-007,2026-12-22,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-042,MCH-007,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-043,MCH-008,2026-12-22,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-22T06:00:00
+CAP-044,MCH-008,2026-12-22,B,420,60,available,Fictional capacity: conveyor lubrication window removed 60 minutes from shift B.,2026-12-22T06:00:00
+CAP-045,MCH-008,2026-12-22,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-22T06:00:00
+CAP-046,MCH-009,2026-12-22,A,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-22T06:00:00
+CAP-047,MCH-009,2026-12-22,B,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-22T06:00:00
+CAP-048,MCH-009,2026-12-22,C,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-22T06:00:00
+CAP-049,MCH-001,2026-12-23,A,360,120,available,Fictional capacity: fixture changeover removed 120 minutes from shift A.,2026-12-23T06:00:00
+CAP-050,MCH-001,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-051,MCH-001,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-052,MCH-002,2026-12-23,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-053,MCH-002,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-054,MCH-002,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-055,MCH-004,2026-12-23,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-056,MCH-004,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-057,MCH-004,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-058,MCH-005,2026-12-23,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-059,MCH-005,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-060,MCH-005,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-061,MCH-006,2026-12-23,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-062,MCH-006,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-063,MCH-006,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-064,MCH-007,2026-12-23,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-065,MCH-007,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-066,MCH-007,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-067,MCH-008,2026-12-23,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-068,MCH-008,2026-12-23,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-23T06:00:00
+CAP-069,MCH-008,2026-12-23,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-23T06:00:00
+CAP-070,MCH-009,2026-12-23,A,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-23T06:00:00
+CAP-071,MCH-009,2026-12-23,B,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-23T06:00:00
+CAP-072,MCH-009,2026-12-23,C,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-23T06:00:00
+CAP-073,MCH-001,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-074,MCH-001,2026-12-24,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-075,MCH-001,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-076,MCH-002,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-077,MCH-002,2026-12-24,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-078,MCH-002,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-079,MCH-004,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-080,MCH-004,2026-12-24,B,0,480,unavailable,Fictional capacity: night shift left unstaffed on the synthetic calendar.,2026-12-24T06:00:00
+CAP-081,MCH-004,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-082,MCH-005,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-083,MCH-005,2026-12-24,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-084,MCH-005,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-085,MCH-006,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-086,MCH-006,2026-12-24,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-087,MCH-006,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-088,MCH-007,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-089,MCH-007,2026-12-24,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-090,MCH-007,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-091,MCH-008,2026-12-24,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-092,MCH-008,2026-12-24,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-24T06:00:00
+CAP-093,MCH-008,2026-12-24,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-24T06:00:00
+CAP-094,MCH-009,2026-12-24,A,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-24T06:00:00
+CAP-095,MCH-009,2026-12-24,B,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-24T06:00:00
+CAP-096,MCH-009,2026-12-24,C,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-24T06:00:00
+CAP-097,MCH-001,2026-12-25,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-098,MCH-001,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-099,MCH-001,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-100,MCH-002,2026-12-25,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-101,MCH-002,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-102,MCH-002,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-103,MCH-004,2026-12-25,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-104,MCH-004,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-105,MCH-004,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-106,MCH-005,2026-12-25,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-107,MCH-005,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-108,MCH-005,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-109,MCH-006,2026-12-25,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-110,MCH-006,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-111,MCH-006,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-112,MCH-007,2026-12-25,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-113,MCH-007,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-114,MCH-007,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-115,MCH-008,2026-12-25,A,300,180,available,Fictional capacity: packing-line quality audit removed 180 minutes from shift A.,2026-12-25T06:00:00
+CAP-116,MCH-008,2026-12-25,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-25T06:00:00
+CAP-117,MCH-008,2026-12-25,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-25T06:00:00
+CAP-118,MCH-009,2026-12-25,A,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-25T06:00:00
+CAP-119,MCH-009,2026-12-25,B,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-25T06:00:00
+CAP-120,MCH-009,2026-12-25,C,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-25T06:00:00
+CAP-121,MCH-001,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-122,MCH-001,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-123,MCH-001,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-124,MCH-002,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-125,MCH-002,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-126,MCH-002,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-127,MCH-004,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-128,MCH-004,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-129,MCH-004,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-130,MCH-005,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-131,MCH-005,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-132,MCH-005,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-133,MCH-006,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-134,MCH-006,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-135,MCH-006,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-136,MCH-007,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-137,MCH-007,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-138,MCH-007,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-139,MCH-008,2026-12-26,A,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-140,MCH-008,2026-12-26,B,480,0,available,Fictional capacity: full shift available after planned checks.,2026-12-26T06:00:00
+CAP-141,MCH-008,2026-12-26,C,0,480,unavailable,Fictional capacity: shift C is not staffed in the synthetic planning calendar.,2026-12-26T06:00:00
+CAP-142,MCH-009,2026-12-26,A,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-26T06:00:00
+CAP-143,MCH-009,2026-12-26,B,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-26T06:00:00
+CAP-144,MCH-009,2026-12-26,C,0,480,maintenance,Fictional capacity: packing line under planned overhaul for the full shift.,2026-12-26T06:00:00
