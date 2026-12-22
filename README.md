@@ -4,9 +4,10 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 2 of 20).**
+> **Project status: under development (Day 3 of 20).**
 > The repository currently contains the Ziro agent scaffold, a working Python
-> environment, the Day 2 problem definition, and this documentation. The SMB-19
+> environment, the Day 2 problem definition, the Day 3 synthetic data schema
+> ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), and this documentation. The SMB-19
 > domain logic — order intake, inventory checks, BOM explosion, capacity
 > planning, dispatch planning and plan publishing — **is not implemented yet**.
 > The template demo graph and tools are placeholders and are clearly labelled as
@@ -160,7 +161,7 @@ smb-19-production-and-dispatch-planning-agent/
 ├── requirements.txt
 ├── README.md                     This file
 ├── PROBLEM.md                    Day 2: users, problems, scope, user stories
-├── DATA_SCHEMA.md                Day 3: planned data model
+├── DATA_SCHEMA.md                Day 3: synthetic data model (design)
 ├── DATA_CARD.md                  Day 4: synthetic data description
 ├── DESIGN.md                     Day 5: graph, state, tools, approvals
 ├── EVALS.md                      Days 14-15: evaluation plan
@@ -168,9 +169,10 @@ smb-19-production-and-dispatch-planning-agent/
 └── DAY1_SETUP_REPORT.md          Day 1 setup evidence
 ```
 
-`DATA_SCHEMA.md`, `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are still template
-placeholders. They will be filled in on their respective days. `PROBLEM.md` is
-complete for Day 2.
+`PROBLEM.md` is complete for Day 2 and [`DATA_SCHEMA.md`](DATA_SCHEMA.md) is
+complete for Day 3 as a design document; no SMB-19 domain logic is implemented
+yet. `DESIGN.md`, `EVALS.md` and `ADOPTION.md` are still template placeholders
+and will be filled in on their respective days.
 
 ## 7. Python environment setup (Windows)
 
@@ -264,11 +266,12 @@ Rules:
 
 ## 10. Running the project
 
-### Current state (Day 2)
+### Current state (Day 3)
 
-There is no SMB-19 planning application to run yet. The commands below exercise
-the **template scaffold** only, to prove the environment and approval wiring
-work. They do not produce a production or dispatch plan.
+There is no SMB-19 planning application to run yet. The Day 3 deliverable is
+the synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md). The commands
+below exercise the **template scaffold** only, to prove the environment and
+approval wiring work. They do not produce a production or dispatch plan.
 
 Terminal chat demo:
 
@@ -344,11 +347,17 @@ SMB-19 publishing flow.
 
 ## 12. Current development status
 
-**Day 2 of 20 — problem definition. Day 1 repository and environment setup is
-complete; the SMB-19 agent remains under development.**
+**Day 3 of 20 — synthetic data design. Day 1 repository and environment setup
+and Day 2 problem definition are complete; the SMB-19 agent remains under
+development.**
 
 Done:
 
+- Day 3: [`DATA_SCHEMA.md`](DATA_SCHEMA.md) completed with 20 table
+  definitions covering customers, orders, products, BOM, RM/FG inventory,
+  work centres and machines, machine capacity, production operations,
+  production and dispatch planning, and human approval; includes a Mermaid ER
+  diagram, fictional sample data, workflow examples and validation rules.
 - Day 2: `PROBLEM.md` completed with target users, current workflow,
   manual-workflow limitations, exactly five user stories, scope, expected
   outcomes and the human approval requirement.
@@ -365,13 +374,11 @@ Done:
 
 Not done yet (planned for later days):
 
-- SMB-19 data model (orders, FG/RM inventory, BOM, machines, capacities).
-- Synthetic SMB-19 dataset and data card.
+- Synthetic SMB-19 dataset, generator updates and data card (Day 4).
 - Domain tools and planning graph.
 - Plan explanation and approval screens.
 - Evaluation conversations for planning quality.
 - Deployment and adoption kit.
-- Push to the `ziro-Internship` remote (blocked: no verified repository URL).
 
 Nothing in this repository should be presented as a finished SMB-19 agent.
 
