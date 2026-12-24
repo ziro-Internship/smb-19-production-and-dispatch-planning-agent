@@ -52,7 +52,7 @@ labelled as template-only in the README and are **not** SMB-19 functionality.
 | Python version | **3.12.10** |
 | Interpreter (system) | `C:\Users\deven\AppData\Local\Programs\Python\Python312\python.exe` |
 | Interpreter (project) | `...\smb-19-production-and-dispatch-planning-agent\.venv\Scripts\python.exe` |
-| Minimum required | Python 3.12 |
+| Minimum required | Python 3.11+ (Python 3.12.10 was the original tested environment) |
 | pip version | 26.3.1 |
 
 Verified with `python --version` and with the project interpreter inside the

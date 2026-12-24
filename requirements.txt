@@ -1,5 +1,6 @@
 # SMB-19 agent - core dependencies
-# Tested with Python 3.12.10 on Windows (see DAY1_SETUP_REPORT.md).
+# Supported on Python 3.11+ (CI tests Python 3.11 and 3.12).
+# Originally tested with Python 3.12.10 on Windows (see DAY1_SETUP_REPORT.md).
 #
 # Core agent
 langgraph>=1.0,<2

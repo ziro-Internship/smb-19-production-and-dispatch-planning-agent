@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIN_PYTHON = (3, 12)
+MIN_PYTHON = (3, 11)
 
 REQUIRED_FILES = [
     "README.md",
@@ -66,7 +66,7 @@ def check_python() -> None:
     if sys.version_info >= MIN_PYTHON:
         ok(f"Python {sys.version.split()[0]} (requires >= {MIN_PYTHON[0]}.{MIN_PYTHON[1]})")
     else:
-        fail(f"Python {sys.version.split()[0]} is too old; install Python 3.12+")
+        fail(f"Python {sys.version.split()[0]} is too old; install Python 3.11+")
     print(f"       interpreter: {sys.executable}")
 
 

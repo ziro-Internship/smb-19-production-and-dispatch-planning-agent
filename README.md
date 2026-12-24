@@ -169,6 +169,9 @@ the working baseline until the SMB-19 specification names additional tools.
 | Local RAG (Day 10) | SQLite FTS5 keyword index (`bm25` ranking) + escaped `LIKE` keyword fallback; optional `pypdf` for PDFs (not installed) | SQLite 3.49.1; no embedding model, vector store or semantic-search dependency |
 | Model provider | Optional, chosen in `.env` | none installed yet |
 
+Python **3.11 or newer** is the supported minimum (CI tests Python 3.11 and
+3.12). Python 3.12.10 was the original tested development environment.
+
 Model providers are optional: with `LLM_MODEL` empty the scaffold runs in
 offline rule-based mode, so the template graph, evals and tests work without
 an API key. The Day 8 agent (wired into the Day 9-11 graph) calls
@@ -287,7 +290,8 @@ will be filled in on their respective days.
 
 ## 7. Python environment setup (Windows)
 
-Requirements: Windows 10/11, Python 3.12 or newer, Git.
+Requirements: Windows 10/11, Python 3.11 or newer, Git. Python 3.12.10 was
+the original tested development environment; Python 3.11+ is supported.
 
 Open **PowerShell** in the repository folder and run:
 
@@ -1688,7 +1692,8 @@ Done:
   outcomes and the human approval requirement.
 - Repository scaffold copied from `ziro-Internship/agent-template` (template
   demo content preserved and labelled).
-- Python 3.12.10 virtual environment created in `.venv`.
+- Python 3.12.10 virtual environment created in `.venv` (original tested
+  environment; Python 3.11+ is now the supported minimum).
 - Core dependencies installed from `requirements.txt`.
 - `.env.example` with placeholders only; `.gitignore` covers `.env`, `.venv`,
   caches and local media.

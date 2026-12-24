@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_python_version_is_supported():
-    assert sys.version_info >= (3, 12), f"Python 3.12+ required, got {sys.version}"
+    assert sys.version_info >= (3, 11), f"Python 3.11+ required, got {sys.version}"
 
 
 def test_core_dependencies_import():
