@@ -1,0 +1,5 @@
+check_id,stage,inspection_item,acceptance_criterion,responsible_role
+QC-001,incoming_material,Verify material certificate matches the lot number,Certificate number and lot number match the supplier packing list,Quality inspector
+QC-002,in_process,Measure machined bore diameter against the drawing tolerance,All sampled parts are within the drawing tolerance,Machine operator
+QC-003,final_check,Inspect surface finish for scratches and tool marks,No visible scratches or tool marks on the finished face,Quality inspector
+QC-004,packing,Confirm desiccant sachet is present in each moisture barrier bag,One intact desiccant sachet per sealed bag,Packing operator

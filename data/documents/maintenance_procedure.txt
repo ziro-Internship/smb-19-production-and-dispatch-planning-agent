@@ -1,0 +1,17 @@
+PREVENTIVE MAINTENANCE PROCEDURE (SYNTHETIC SAMPLE)
+This is a fictional sample document used for offline demonstrations and tests.
+
+1. CONVEYOR BELT INSPECTION
+Inspect conveyor belts at the start of each shift for fraying, cuts or
+misalignment. Stop the conveyor and apply lockout tagout before removing any
+jammed carton. Report a torn belt to the maintenance supervisor.
+
+2. SPINDLE WARM-UP
+Run the machining spindle at low speed for five minutes before the first
+production cut. Check that coolant flows freely to the cutting tool during
+warm-up. Do not start a production cut if the spindle makes an unusual noise.
+
+3. COOLANT TOP-UP
+Check the coolant level in the machine sump every shift. Top up with the
+approved water-soluble coolant concentrate and record the addition on the
+shift log. Clean the coolant filter screen once per week.

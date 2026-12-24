@@ -190,17 +190,20 @@ The intended flow is:
 
 ### B.2 Components and implementation status
 
+*Status updated for Day 10; the "Proposed SMB-19 responsibility" column remains
+the target design, not a claim of completed domain functionality.*
+
 | Component | Status | Current repository reality | Proposed SMB-19 responsibility |
 |---|---|---|---|
-| **User interface / API** | **Scaffold only + proposed** | FastAPI in `app/api.py` exposes `/health`, `/chat` and `/approve`. It has no authentication, roles, planning endpoints or review screen; `/approve` sets the generic `approved` flag. | Planning request intake, review-package endpoints/screen, explicit per-plan decisions, safe error responses, resume with validated human payload, and a separate human-triggered release action. |
-| **LangGraph orchestration** | **Scaffold only + proposed** | `app/graph.py` builds a generic `agent -> approval -> tools -> agent` graph with `StateGraph`, `MemorySaver`, `ToolNode` and `NEEDS_APPROVAL`. | The 16-stage SMB-19 `StateGraph` with domain nodes, conditional edges, bounded retries and an `interrupt()`/`Command(resume=...)` approval node. |
-| **Shared agent state** | **Scaffold only + proposed** | `app/state.py` defines `AgentState` with `messages`, `pending_action` and `approved` only. | `PlanningState` carrying the request, read-only snapshots, drafts, material requirements, validation, warnings/errors, approval feedback, final response and audit references. |
-| **Checkpointer / persistence** | **Scaffold only + proposed** | `build_graph()` defaults to in-memory `MemorySaver`; state is lost when the process stops. | A durable checkpointer keyed by `thread_id` for approval checkpoints, plus persisted plan versions and approval rows. Durable storage is **not yet configured**. |
-| **Data access layer** | **Data exists; access layer proposed** | The SMB-19 dataset has 20 CSVs (448 rows) and `generation_manifest.json`. `scripts/validate_data.py` independently validates it and exposes reusable schema metadata/validator functions. There is no database, ORM or agent data-loading service yet. | Read-only snapshot queries over the planning store (CSV first, SQLite-friendly per `DATA_SCHEMA.md`), typed results, source timestamps and deterministic validation. |
-| **Business logic and validation tools** | **Proposed** | `app/tools/example_tool.py` contains only template `lookup_record` (reads `data/sample.json`) and demo `send_message`. No SMB-19 domain tool exists. | Proposed domain tools in Section E: order/stock/BOM/capacity reads, calculations, draft creation, validation, approval recording and audit logging. `scripts/validate_data.py` may be reused by future validation services. |
-| **LLM layer** | **Scaffold only** | `app/llm.py` provides `OfflineLLM` and optional `get_llm()` via `init_chat_model`; `app/prompts/system.md` is still a template placeholder. Tests use `OfflineLLM`. | Optional request interpretation and plain-language explanation only. No arithmetic, no source-data invention, no approval authority. |
-| **Human approval interface** | **Scaffold only + proposed** | `/approve` updates the graph with `{"approved": True}` and invokes the waiting tool. No approver identity, version check, role check or durable audit exists. | Version-specific review package, explicit approve/reject/changes-requested actions, active-approver checks, interrupt/resume, append-only approval rows and feedback storage. |
-| **Final recommendation and audit logging** | **Proposed** | No SMB-19 final-response builder or action log exists. The template graph only returns the last chat message. | Structured final recommendation for the user and append-only audit events containing request, actor, plan version, validation outcome and decision metadata. |
+| **User interface / API** | **Partially implemented (template + core workflow)** | FastAPI in `app/api.py` exposes `/health`, `/chat` and `/approve`. With `LLM_MODEL` empty it serves the template graph; when configured it serves the Day 9/10 seven-node graph and `/approve` resumes a pending plant-manager interrupt with `Command(resume=...)` under a fixed API identity. Still no authentication, role verification, planning/review endpoints or review screen. | Planning request intake, review-package endpoints/screen, explicit per-plan decisions, safe error responses, resume with validated human payload, and a separate human-triggered release action. |
+| **LangGraph orchestration** | **Core workflow implemented (Days 9-10); domain planning proposed** | `app/graph.py` builds a seven-node `StateGraph`: `input_validation -> request_processing -> agent_execution -> tool_result_processing -> human_approval -> final_response`, with `error_handling` for safe failure paths, thread-scoped checkpointing and `interrupt()`/`Command(resume=...)`. Day 10 adds conversation memory and conditional local keyword RAG inside these nodes. The legacy template graph remains via `build_template_graph()`. | The 16-stage SMB-19 domain `StateGraph` with planning-specific nodes, conditional edges, bounded retries and an `interrupt()`/`Command(resume=...)` approval node. |
+| **Shared agent state** | **Core state implemented (Day 9); domain state proposed** | `app/state.py` defines `AgentState` with request/session/scope, planning context, tool evidence, retrieval context/sources, memory metadata, explicit approval status/reason/feedback, sanitized errors, `final_response` and execution metadata. Template state is kept separately for scaffold compatibility. | `PlanningState` carrying read-only snapshots, material requirements, validation, warnings/errors, versioned plan drafts, approval package and audit references. |
+| **Checkpointer / persistence** | **In-process only** | `build_graph()` defaults to in-memory `MemorySaver` keyed by `thread_id`; state (including paused approvals and conversation history) is lost when the process stops. No durable checkpointer, planning store or audit store is configured. | A durable checkpointer keyed by `thread_id` for approval checkpoints, plus persisted plan versions and approval rows. Durable storage is **not yet configured**. |
+| **Data access layer** | **Implemented for read-only lookup/search (Day 6); planning snapshots proposed** | `app/database.py` holds the explicit 20-table schema allowlist, read-only SQLite connections and atomic CSV -> SQLite initializer; `app/tools/database_tools.py` exposes lookup/search; `app/mock_store.py` holds the separate Day 7 local mock store. CSVs remain unchanged. | Typed read-only planning snapshot queries, deterministic validation and source timestamps over the planning store. |
+| **Business logic and validation tools** | **Tool layer implemented (Days 6-8); domain logic proposed** | `app/prompts/tool_registry.py` registers 18 approved wrappers for the agent: 2 database lookup/search plus Day 7 simulated messaging, payment, calendar and document-metadata tools (local simulations only). No SMB-19 domain calculation, draft, validation, audit or release tool exists. | Proposed domain tools in Section E: order/stock/BOM/capacity reads, calculations, draft creation, validation, approval recording and audit logging. |
+| **LLM layer** | **Implemented and wired (Days 8-9); live not exercised** | `app/llm.py` provides `OfflineLLM`/template fallback and optional `get_llm()`; `app/prompts/system_prompt.py` holds the SMB-19 system prompt; `SMB19Agent` (`app/prompts/agent.py`) is wired into `agent_execution` and accepts bounded history plus guarded retrieved context. All tests use offline fake models; no live provider package is installed. | Optional request interpretation and plain-language explanation only. No arithmetic, no source-data invention, no approval authority. |
+| **Human approval interface** | **Core checkpoint implemented (Day 9); review/roles proposed** | The Day 9/10 `human_approval` node interrupts on release requests; `resume_approval()` validates an explicit decision and plant-manager role and records feedback on the paused thread. No release tool exists and no release is executed. The API `/approve` endpoint resumes with a fixed approver identity; there is no authentication, version-specific review package, durable approval row or audit log. | Version-specific review package, explicit approve/reject/changes-requested actions, active-approver checks, interrupt/resume, append-only approval rows and feedback storage. |
+| **Final recommendation and audit logging** | **Structured response implemented; domain recommendation/audit proposed** | `app/prompts/structured_output.py` and the Day 8/9 graph produce the eight-field `AgentResponse` with deterministic guardrails, canonical RAG source citations and safe no-match/unavailable handling; the template graph still returns the last chat message. No SMB-19 plan recommendation builder or append-only audit log exists. | Structured final recommendation for the user and append-only audit events containing request, actor, plan version, validation outcome and decision metadata. |
 
 ### B.3 Component architecture diagram
 
@@ -1150,6 +1153,26 @@ dispatch version and is `pending_approval` with no approval row;
 ## J. Implementation Roadmap
 
 ### J.1 Already implemented
+
+> **Implementation update (Day 10).** The table below records the Day 5
+> inspection baseline and is retained as the proposed target context. Since
+> then: Days 6-7 added local SQLite lookup/search and simulated
+> messaging/payment/calendar/document-metadata tools; Day 8 added the SMB-19
+> system prompt, 18-tool registry, structured `AgentResponse` schema and
+> tool-calling `SMB19Agent`; Day 9 wired these into a seven-node `StateGraph`
+> (`input_validation`, `request_processing`, `agent_execution`,
+> `tool_result_processing`, `human_approval`, `final_response`,
+> `error_handling`) with thread-scoped `MemorySaver` checkpoints and an
+> `interrupt()`/`Command(resume=...)` plant-manager approval checkpoint; Day 10
+> added checkpointed bounded conversation memory and local keyword RAG (SQLite
+> FTS5 with escaped `LIKE` fallback; **no embeddings or semantic search**;
+> canonical source citations, safe no-match/unavailable handling). The template
+> `TOOLS` list is unchanged, while the agent consumes the 18 approved Day 6/7
+> wrappers through `app/prompts/tool_registry.py`; no release tool exists.
+> Still not implemented: durable checkpointing, the 16-stage SMB-19 domain
+> planning workflow and calculation/draft/validation tools, review UI,
+> authentication/roles, durable approval/audit persistence, deployment kit and
+> live-provider evaluation.
 
 Based on inspection of the repository at Day 5:
 

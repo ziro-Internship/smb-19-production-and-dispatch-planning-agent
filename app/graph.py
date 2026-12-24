@@ -1,6 +1,6 @@
-"""LangGraph workflow for the SMB-19 Production & Dispatch Planning Agent (Day 9).
+"""LangGraph workflow for the SMB-19 Production & Dispatch Planning Agent (Days 9-10).
 
-Main workflow (Day 9):
+Main workflow (exactly seven nodes, unchanged from Day 9):
     START
       -> input_validation
       -> request_processing
@@ -12,6 +12,19 @@ Main workflow (Day 9):
 
 Error paths from input validation, request processing, agent execution and tool
 result processing go through ``error_handling`` before ``final_response``.
+
+Day 10 integration stays inside these nodes/helpers:
+- Conversation memory: the checkpointed ``messages`` channel is bounded with a
+  configurable history limit (``max_history_messages`` / environment variable /
+  per-run configurable) and trimmed with ``RemoveMessage`` updates; recent
+  Human/AI history is passed to the agent for same-thread follow-ups. State is
+  isolated by ``thread_id`` through the LangGraph checkpointer.
+- Local RAG: when (and only when) a request needs document knowledge,
+  ``request_processing`` queries the local SQLite FTS5 keyword index (with an
+  escaped ``LIKE`` keyword fallback), attaches canonical sources and a guarded
+  untrusted-data context block for the agent, and ``final_response`` enforces
+  canonical source citations or a clear no-match/unavailable caveat. Ordinary
+  conversation and operational tool requests skip retrieval entirely.
 
 The Day 8 :class:`app.prompts.agent.SMB19Agent` is reused as the execution
 engine, so only the approved Day 6/7 tools from
@@ -28,8 +41,10 @@ tests/evals/API behaviour compatible.
 """
 from __future__ import annotations
 
+import inspect
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -41,6 +56,16 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import Command, interrupt
 
 from app.llm import OfflineLLM, get_llm
+from app.memory import (
+    extract_thread_id,
+    resolve_history_limit,
+    resolve_history_limit_from_config,
+    resolve_session_id,
+    select_conversation_history,
+    text_contains_any,
+    trim_existing_messages,
+    trim_messages_update,
+)
 from app.prompts.agent import SMB19Agent
 from app.prompts.structured_output import (
     AGENT_INTENT_VALUES,
@@ -52,6 +77,13 @@ from app.prompts.structured_output import (
     parse_agent_response,
 )
 from app.prompts.tool_registry import get_agent_tools
+from app.rag.retrieval import (
+    empty_retrieval_context,
+    resolve_rag_top_k,
+    retrieve_documents,
+    should_retrieve_documents,
+)
+from app.rag.store import resolve_documents_dir, resolve_rag_db_path
 from app.state import AgentState, ApprovalStatus, ExecutionStatus, TemplateAgentState
 from app.tools import NEEDS_APPROVAL, TOOLS
 
@@ -83,6 +115,94 @@ _UNSUPPORTED_SCOPE_RE = re.compile(
 
 _ALLOWED_PLANT_MANAGER_ROLES = frozenset({"plant_manager", "plantmanager"})
 
+NO_DOC_MATCH_MESSAGE = (
+    "The indexed project documents do not contain information that answers this "
+    "question. I cannot answer it from the available documents."
+)
+RETRIEVAL_UNAVAILABLE_MESSAGE = (
+    "The local document index is unavailable, so this request could not be checked "
+    "against the indexed project documents. No document content, page numbers or "
+    "sources can be cited."
+)
+
+_NO_DOC_CAVEAT_PHRASES = (
+    "do not contain",
+    "does not contain",
+    "do not mention",
+    "does not mention",
+    "do not include",
+    "does not include",
+    "no relevant information",
+    "no information",
+    "no matching",
+    "no indexed",
+    "could not find",
+    "couldn't find",
+    "unable to find",
+    "not found in the indexed",
+    "not covered",
+)
+_SOURCE_CLAIM_MARKER_RE = re.compile(
+    r"(?i)(?:^|(?<=[\s.;,(\[]))(?:sources?|citations?|references?|retrieved\s+from)\s*[:\-]"
+)
+_SOURCE_ENTRY_BULLET_RE = re.compile(r"^[ \t]*(?:[-*\u2022]|\d+[.)])\s+")
+_CHUNK_CITATION_RE = re.compile(r"(?i)\bchunks?\s*#?\s*\d+")
+_PAGE_CITATION_RE = re.compile(
+    r"(?i)\b(?:see\s+|on\s+|from\s+)?(?:pages?|p\.|pp\.)\s*\d+"
+    r"(?:\s*(?:[-\u2013\u2014]|,|and)\s*\d+)*"
+)
+_FILE_REFERENCE_RE = re.compile(
+    r"(?i)\b[\w][\w./\\-]*\.(?:md|markdown|txt|text|csv|pdf)\b"
+)
+
+
+@dataclass(frozen=True)
+class _GraphSettings:
+    """Optional Day 10 settings captured when compiling the workflow.
+
+    ``None`` values defer to the documented environment variables/defaults at
+    request time; explicit values are validated once at graph construction.
+    """
+
+    max_history_messages: int | None = None
+    rag_db_path: Path | None = None
+    documents_dir: Path | None = None
+    rag_top_k: int | None = None
+    rag_auto_index: bool | None = None
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        max_history_messages: int | None = None,
+        rag_db_path: str | Path | None = None,
+        documents_dir: str | Path | None = None,
+        rag_top_k: int | None = None,
+        rag_auto_index: bool | None = None,
+    ) -> "_GraphSettings":
+        resolved_limit: int | None = None
+        if max_history_messages is not None:
+            resolved_limit = resolve_history_limit(max_history_messages)
+        resolved_db: Path | None = None
+        if rag_db_path is not None:
+            resolved_db = resolve_rag_db_path(rag_db_path)
+        resolved_docs: Path | None = None
+        if documents_dir is not None:
+            resolved_docs = resolve_documents_dir(documents_dir)
+        resolved_top_k: int | None = None
+        if rag_top_k is not None:
+            resolved_top_k = resolve_rag_top_k(rag_top_k)
+        if rag_auto_index is not None and not isinstance(rag_auto_index, bool):
+            raise ValueError("rag_auto_index must be a boolean when provided.")
+        return cls(
+            max_history_messages=resolved_limit,
+            rag_db_path=resolved_db,
+            documents_dir=resolved_docs,
+            rag_top_k=resolved_top_k,
+            rag_auto_index=rag_auto_index,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Small safe helpers
 # ---------------------------------------------------------------------------
@@ -102,6 +222,283 @@ def _merge_planning_context(
     merged = dict(existing) if isinstance(existing, Mapping) else {}
     merged.update(updates)
     return merged
+
+
+def _merge_memory_context(
+    state: AgentState | Mapping[str, Any], **updates: Any
+) -> dict[str, Any]:
+    existing = state.get("memory_context")
+    merged = dict(existing) if isinstance(existing, Mapping) else {}
+    merged.update(updates)
+    return merged
+
+
+def _history_limit_for(
+    config: Mapping[str, Any] | None,
+    settings: _GraphSettings | None,
+) -> int:
+    configured = settings.max_history_messages if settings is not None else None
+    return resolve_history_limit_from_config(config, configured_limit=configured)
+
+
+def _limit_for_state(
+    state: AgentState | Mapping[str, Any],
+    config: Mapping[str, Any] | None,
+    settings: _GraphSettings | None,
+) -> int:
+    memory_context = state.get("memory_context")
+    if isinstance(memory_context, Mapping):
+        value = memory_context.get("history_limit")
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 2:
+            return value
+    return _history_limit_for(config, settings)
+
+
+def _request_message_id(state: AgentState | Mapping[str, Any]) -> str | None:
+    metadata = state.get("execution_metadata")
+    if isinstance(metadata, Mapping):
+        value = metadata.get("request_message_id")
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _message_id(message: Any) -> str | None:
+    value = getattr(message, "id", None)
+    return value if isinstance(value, str) and value else None
+
+
+def _tidy_text(value: str) -> str:
+    text = re.sub(r"[ \t]+", " ", value)
+    text = re.sub(r"[ \t]+([,.;:!?])", r"\1", text)
+    text = re.sub(r"\(\s*\)", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return "\n".join(line.strip() for line in text.splitlines()).strip()
+
+
+def _looks_like_source_entry(stripped: str) -> bool:
+    if _SOURCE_ENTRY_BULLET_RE.match(stripped):
+        return True
+    if len(stripped) <= 240 and (
+        _FILE_REFERENCE_RE.search(stripped)
+        or _PAGE_CITATION_RE.search(stripped)
+        or _CHUNK_CITATION_RE.search(stripped)
+    ):
+        return True
+    return False
+
+
+def _strip_source_claim_lines(text: str) -> str:
+    """Remove model-supplied inline/line/block source claims before canonical grounding."""
+    if not isinstance(text, str) or not text:
+        return ""
+    kept_lines: list[str] = []
+    in_source_block = False
+    for raw_line in text.splitlines():
+        marker = _SOURCE_CLAIM_MARKER_RE.search(raw_line)
+        if marker is not None:
+            prefix = raw_line[: marker.start()].rstrip()
+            if prefix.strip():
+                kept_lines.append(prefix)
+            in_source_block = True
+            continue
+        if in_source_block:
+            stripped = raw_line.strip()
+            if not stripped:
+                in_source_block = False
+                kept_lines.append("")
+                continue
+            if _looks_like_source_entry(stripped):
+                continue
+            in_source_block = False
+        kept_lines.append(raw_line)
+    return _tidy_text("\n".join(kept_lines))
+
+
+def _strip_page_citations(text: str) -> str:
+    return _tidy_text(_PAGE_CITATION_RE.sub("", text))
+
+
+def _allowed_source_tokens(state: AgentState | Mapping[str, Any]) -> set[str]:
+    tokens: set[str] = set()
+    sources = state.get("sources")
+    if isinstance(sources, (list, tuple)):
+        for item in sources:
+            if not isinstance(item, Mapping):
+                continue
+            source = item.get("source")
+            if isinstance(source, str) and source.strip():
+                normalized = source.strip().lower().replace("\\", "/")
+                tokens.add(normalized)
+                tokens.add(normalized.rsplit("/", 1)[-1])
+    return tokens
+
+
+def _strip_unknown_file_refs(text: str, allowed: set[str]) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0).strip()
+        lowered = token.lower().replace("\\", "/")
+        if lowered in allowed or lowered.rsplit("/", 1)[-1] in allowed:
+            return token
+        return ""
+
+    return _tidy_text(_FILE_REFERENCE_RE.sub(_replace, text))
+
+
+def _has_no_doc_caveat(text: str) -> bool:
+    return text_contains_any(text, _NO_DOC_CAVEAT_PHRASES)
+
+
+def _mentions_unavailable_docs(text: str) -> bool:
+    return text_contains_any(
+        text,
+        (
+            "document index is unavailable",
+            "document index unavailable",
+            "indexed project documents are unavailable",
+        ),
+    )
+
+
+def _canonical_source_labels(state: AgentState | Mapping[str, Any]) -> list[str]:
+    """Return deterministic ``"<source> (chunk <n>)"`` labels for matched docs."""
+    labels: list[str] = []
+    sources = state.get("sources")
+    if isinstance(sources, (list, tuple)):
+        for item in sources:
+            if not isinstance(item, Mapping):
+                continue
+            raw_label = item.get("label")
+            label = raw_label.strip() if isinstance(raw_label, str) else ""
+            if not label:
+                source = item.get("source")
+                chunk_number = item.get("chunk_number")
+                if chunk_number is None and isinstance(item.get("chunk_index"), int):
+                    chunk_number = item["chunk_index"] + 1
+                if (
+                    isinstance(source, str)
+                    and source.strip()
+                    and isinstance(chunk_number, int)
+                    and not isinstance(chunk_number, bool)
+                ):
+                    label = f"{source.strip()} (chunk {chunk_number})"
+            if label and label not in labels:
+                labels.append(label)
+    if not labels:
+        retrieval_context = state.get("retrieval_context")
+        if isinstance(retrieval_context, Mapping):
+            for item in retrieval_context.get("sources") or []:
+                if not isinstance(item, Mapping):
+                    continue
+                raw_label = item.get("label")
+                if isinstance(raw_label, str) and raw_label.strip():
+                    label = raw_label.strip()
+                    if label not in labels:
+                        labels.append(label)
+    return labels
+
+
+def _updated_response(response: AgentResponse, **updates: Any) -> AgentResponse:
+    data = response.model_dump(mode="python")
+    data.update(updates)
+    return AgentResponse.model_validate(data)
+
+
+def _apply_document_grounding(
+    response: AgentResponse,
+    state: AgentState | Mapping[str, Any],
+) -> tuple[AgentResponse, dict[str, Any] | None, bool]:
+    """Deterministically ground an ok answer against conditional RAG state.
+
+    Matched retrieval appends canonical source labels after removing model
+    supplied source-claim lines, page-number citations and unknown file names.
+    No-match/unavailable retrieval replaces unsupported ok answers (without
+    verified tool evidence) with a clear safe caveat instead of inventing
+    content, pages or sources.
+    """
+    retrieval_context = state.get("retrieval_context")
+    if not isinstance(retrieval_context, Mapping) or not retrieval_context.get(
+        "retrieval_attempted"
+    ):
+        return response, None, False
+    if response.status != "ok":
+        return response, None, False
+
+    status = retrieval_context.get("status")
+    labels = _canonical_source_labels(state)
+    allowed_sources = _allowed_source_tokens(state)
+    has_tool_evidence = bool(response.tool_result)
+    message = response.message
+    error: dict[str, Any] | None = None
+    grounded = False
+    updated = response
+
+    if status == "matched" and labels:
+        body = _strip_source_claim_lines(message)
+        body = _strip_page_citations(body)
+        body = _strip_unknown_file_refs(body, allowed_sources)
+        if not body.strip():
+            body = "Relevant information was found in the indexed project documents."
+        updated = _updated_response(
+            updated,
+            message=f"{body.strip()}\nSources: {'; '.join(labels)}",
+        )
+        grounded = True
+    elif status == "unavailable":
+        if has_tool_evidence:
+            body = _strip_source_claim_lines(message)
+            body = _strip_page_citations(body)
+            if not _mentions_unavailable_docs(body):
+                note = (
+                    "Note: the local document index is unavailable, so this request "
+                    "could not be checked against the indexed project documents."
+                )
+                body = f"{body} {note}".strip()
+            updated = _updated_response(updated, message=body)
+        else:
+            updated = _updated_response(
+                updated,
+                status="error",
+                message=RETRIEVAL_UNAVAILABLE_MESSAGE,
+                next_action=(
+                    response.next_action
+                    or "Check the local document index configuration and try again."
+                ),
+            )
+            error = {
+                "code": "retrieval_unavailable",
+                "message": "The local document index could not be searched.",
+                "stage": "final_response",
+            }
+    else:
+        # No-match (or a matched status without any canonical source label).
+        if has_tool_evidence:
+            body = _strip_source_claim_lines(message)
+            body = _strip_page_citations(body)
+            if not _has_no_doc_caveat(body):
+                note = (
+                    "Note: the indexed project documents do not contain information "
+                    "answering the document-knowledge part of this request; the "
+                    "answer above relies only on verified tool data."
+                )
+                body = f"{body} {note}".strip()
+            updated = _updated_response(updated, message=body)
+        else:
+            body = _strip_source_claim_lines(message)
+            body = _strip_page_citations(body)
+            if _has_no_doc_caveat(body) and body.strip():
+                updated = _updated_response(updated, message=body)
+            else:
+                updated = _updated_response(
+                    updated,
+                    message=NO_DOC_MATCH_MESSAGE,
+                    next_action=(
+                        response.next_action
+                        or "Rephrase the question with specific document terms, or add "
+                        "the relevant document to the local index."
+                    ),
+                )
+    return updated, error, grounded
 
 
 def _safe_label(value: Any, *, limit: int = 600) -> str:
@@ -219,14 +616,23 @@ def _records_from_state(state: AgentState | Mapping[str, Any]) -> list[ToolResul
 
 def _extract_incoming_request(
     state: AgentState | Mapping[str, Any],
+    *,
+    previous_request_message_id: str | None = None,
 ) -> tuple[str | None, str, str | None]:
     messages = state.get("messages") or []
     last = messages[-1] if messages else None
     if isinstance(last, HumanMessage):
-        text = _human_message_text(last)
-        if text is None:
-            return None, "messages", "invalid_message_content"
-        return text, "messages", None
+        last_id = _message_id(last)
+        is_stale = bool(
+            previous_request_message_id
+            and last_id == previous_request_message_id
+            and isinstance(state.get("user_request"), str)
+        )
+        if not is_stale:
+            text = _human_message_text(last)
+            if text is None:
+                return None, "messages", "invalid_message_content"
+            return text, "messages", None
 
     raw = state.get("user_request")
     if raw is None:
@@ -236,8 +642,13 @@ def _extract_incoming_request(
     return raw, "user_request", None
 
 
-def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-    """Validate and normalize the incoming request and reset per-request state."""
+def input_validation(
+    state: AgentState,
+    config: RunnableConfig | None = None,
+    *,
+    _settings: _GraphSettings | None = None,
+) -> dict[str, Any]:
+    """Validate/normalize the request, resolve session, trim history and reset state."""
     previous_meta = state.get("execution_metadata")
     request_count = 1
     if isinstance(previous_meta, Mapping):
@@ -245,28 +656,44 @@ def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any
             request_count = int(previous_meta.get("request_count", 0)) + 1
         except (TypeError, ValueError):
             request_count = 1
+    previous_request_message_id: str | None = None
+    if isinstance(previous_meta, Mapping):
+        candidate_id = previous_meta.get("request_message_id")
+        if isinstance(candidate_id, str) and candidate_id:
+            previous_request_message_id = candidate_id
 
-    thread_id = ""
-    if isinstance(config, Mapping):
-        configurable = config.get("configurable")
-        if isinstance(configurable, Mapping):
-            raw_thread = configurable.get("thread_id")
-            if isinstance(raw_thread, str) and raw_thread.strip():
-                thread_id = raw_thread.strip()
-
+    limit = _history_limit_for(config, _settings)
+    thread_id = extract_thread_id(config)
     raw_session = state.get("session_id")
-    session_id = (
-        raw_session.strip()
-        if isinstance(raw_session, str) and raw_session.strip()
-        else (thread_id or "default")
-    )
+    session_id, session_source = resolve_session_id(raw_session, thread_id)
 
-    raw_text, source, issue = _extract_incoming_request(state)
+    raw_text, source, issue = _extract_incoming_request(
+        state, previous_request_message_id=previous_request_message_id
+    )
+    existing_messages = list(state.get("messages") or [])
+    memory_context: dict[str, Any] = {
+        "history_limit": limit,
+        "history_messages_available": 0,
+        "history_messages_kept": 0,
+        "history_messages_trimmed": 0,
+        "history_messages_sent": 0,
+        "final_messages_trimmed": 0,
+        "messages_after": 0,
+        "request_message_id": None,
+        "session_id": session_id,
+        "session_source": session_source,
+        "grounded_answer": False,
+    }
     metadata = {
         "workflow": WORKFLOW_NAME,
         "session_id": session_id,
+        "session_id_source": session_source,
         "request_count": request_count,
         "request_source": source,
+        "history_limit": limit,
+        "request_message_id": None,
+        "retrieval_attempted": False,
+        "retrieval_used": False,
         "protected_action_executed": False,
         "approval_checkpoint_reached": False,
         "agent_invoked": False,
@@ -279,6 +706,9 @@ def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any
         "tool_calls": [],
         "tool_results": [],
         "planning_context": {},
+        "retrieval_context": empty_retrieval_context(),
+        "sources": [],
+        "memory_context": memory_context,
         "requires_human_approval": False,
         "approval_reason": None,
         "approval_status": "not_required",
@@ -289,6 +719,7 @@ def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any
     }
 
     error: dict[str, Any] | None = None
+    normalized_text: str | None = None
     if issue in ("invalid_type", "invalid_message_content"):
         error = {
             "code": "invalid_input",
@@ -302,14 +733,14 @@ def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any
             "stage": "input_validation",
         }
     else:
-        text = raw_text.strip()
-        if len(text) > MAX_REQUEST_LENGTH:
+        normalized_text = raw_text.strip()
+        if len(normalized_text) > MAX_REQUEST_LENGTH:
             error = {
                 "code": "invalid_input",
                 "message": f"The request must be at most {MAX_REQUEST_LENGTH} characters.",
                 "stage": "input_validation",
             }
-        elif not re.search(r"[A-Za-z0-9]", text):
+        elif not re.search(r"[A-Za-z0-9]", normalized_text):
             error = {
                 "code": "invalid_input",
                 "message": "Please provide a clear manufacturing-related request.",
@@ -330,11 +761,45 @@ def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any
         )
         return reset_fields
 
+    assert normalized_text is not None
+    text = normalized_text
+    if source == "messages":
+        # The current HumanMessage was already appended to the channel by the
+        # graph input. Trim existing messages to at most ``limit``, keeping it.
+        _, removals, kept_messages = trim_existing_messages(
+            existing_messages, keep_last=limit
+        )
+        current_message = kept_messages[-1] if kept_messages else None
+        kept_prior = kept_messages[:-1] if kept_messages else []
+        prior_available = max(0, len(existing_messages) - 1)
+        message_updates: list[Any] = [*removals]
+    else:
+        # ``user_request`` input shape: existing messages are prior history.
+        keep_prior = max(0, limit - 1)
+        _, removals, kept_prior = trim_existing_messages(
+            existing_messages, keep_last=keep_prior
+        )
+        prior_available = len(existing_messages)
+        current_message = HumanMessage(content=text)
+        message_updates = [*removals, current_message]
+
+    request_message_id = _message_id(current_message)
+    memory_context.update(
+        {
+            "history_messages_available": prior_available,
+            "history_messages_kept": len(kept_prior),
+            "history_messages_trimmed": len(removals),
+            "request_message_id": request_message_id,
+        }
+    )
+    metadata["request_message_id"] = request_message_id
+
     base_updates = dict(reset_fields)
     base_updates.update(
         {
             "user_request": text,
-            "messages": [HumanMessage(content=text)] if source == "user_request" else [],
+            "memory_context": memory_context,
+            "messages": message_updates,
         }
     )
     return base_updates
@@ -345,31 +810,117 @@ def input_validation(state: AgentState, config: RunnableConfig) -> dict[str, Any
 # ---------------------------------------------------------------------------
 
 
-def request_processing(state: AgentState) -> dict[str, Any]:
-    """Derive request scope, tool requirement and initial intent."""
+def _retrieval_for_request(
+    text: str,
+    settings: _GraphSettings | None,
+) -> dict[str, Any]:
+    """Run local document retrieval for a document-knowledge request safely."""
+    try:
+        return retrieve_documents(
+            text,
+            db_path=settings.rag_db_path if settings is not None else None,
+            documents_dir=settings.documents_dir if settings is not None else None,
+            top_k=settings.rag_top_k if settings is not None else None,
+            auto_index=settings.rag_auto_index if settings is not None else None,
+        )
+    except Exception:
+        fallback = empty_retrieval_context()
+        fallback.update(
+            {
+                "retrieval_attempted": True,
+                "status": "unavailable",
+                "no_match": False,
+                "query": text[:2000],
+                "error": {
+                    "code": "retrieval_unavailable",
+                    "message": "The local document index could not be searched.",
+                },
+            }
+        )
+        return fallback
+
+
+def request_processing(
+    state: AgentState,
+    config: RunnableConfig | None = None,
+    *,
+    _settings: _GraphSettings | None = None,
+) -> dict[str, Any]:
+    """Derive request scope, tool/document needs and initial intent."""
     text = state.get("user_request") or ""
+    if not isinstance(text, str):
+        text = ""
     release_scope = detect_release_request(text)
     unsupported = _is_unsupported_request(text) and release_scope is None
     requires_tools = _request_requires_tools(text)
+    requires_documents = (
+        bool(text.strip())
+        and not unsupported
+        and release_scope is None
+        and should_retrieve_documents(text)
+    )
+
+    retrieval_context = empty_retrieval_context()
+    if requires_documents:
+        retrieval_context = _retrieval_for_request(text, _settings)
+    retrieval_attempted = bool(retrieval_context.get("retrieval_attempted"))
+    sources = [
+        dict(item)
+        for item in (retrieval_context.get("sources") or [])
+        if isinstance(item, Mapping)
+    ]
+    source_labels = [
+        item["label"]
+        for item in sources
+        if isinstance(item.get("label"), str) and item["label"].strip()
+    ]
+    match_count = (
+        len(retrieval_context.get("matches") or []) if retrieval_attempted else 0
+    )
+    retrieval_status = (
+        retrieval_context.get("status") if retrieval_attempted else "not_needed"
+    )
+    retrieval_method = (
+        retrieval_context.get("method") if retrieval_attempted else None
+    )
     planning_context = _merge_planning_context(
         state,
         request_length=len(text),
         release_scope=release_scope,
         requires_tools=requires_tools,
         supported_scope=not unsupported,
+        requires_documents=requires_documents,
+        retrieval_attempted=retrieval_attempted,
+        retrieval_status=retrieval_status,
+        retrieval_match_count=match_count,
+        retrieval_sources=source_labels,
+        retrieval_method=retrieval_method,
     )
     metadata = _merge_metadata(
         state,
         release_scope=release_scope,
         requires_tools=requires_tools,
         supported_scope=not unsupported,
+        requires_documents=requires_documents,
+        retrieval_attempted=retrieval_attempted,
+        retrieval_status=retrieval_status,
+        retrieval_method=retrieval_method,
+        retrieval_match_count=match_count,
+        source_references=source_labels,
+        retrieval_used=False,
     )
+    common: dict[str, Any] = {
+        "planning_context": planning_context,
+        "retrieval_context": retrieval_context,
+        "sources": sources,
+        "execution_metadata": metadata,
+    }
 
     if unsupported:
         return {
+            **common,
             "intent": "general",
             "execution_status": "error",
-            "planning_context": planning_context,
             "requires_human_approval": False,
             "approval_reason": None,
             "approval_status": "not_required",
@@ -381,31 +932,28 @@ def request_processing(state: AgentState) -> dict[str, Any]:
                 ),
                 "stage": "request_processing",
             },
-            "execution_metadata": metadata,
         }
 
     if release_scope is not None:
         intent = _release_intent(release_scope)
         return {
+            **common,
             "intent": intent,
             "execution_status": "processing_request",
-            "planning_context": planning_context,
             "requires_human_approval": True,
             "approval_reason": _release_approval_reason(release_scope),
             "approval_status": "pending",
             "error": None,
-            "execution_metadata": metadata,
         }
 
     return {
+        **common,
         "intent": "general",
         "execution_status": "processing_request",
-        "planning_context": planning_context,
         "requires_human_approval": False,
         "approval_reason": None,
         "approval_status": "not_required",
         "error": None,
-        "execution_metadata": metadata,
     }
 
 
@@ -414,22 +962,114 @@ def request_processing(state: AgentState) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _call_agent(active_agent: Any, request_text: str) -> Any:
+def _accepted_agent_kwargs(func: Any) -> tuple[set[str], bool]:
+    """Return accepted keyword parameter names and whether ``**kwargs`` exists."""
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return set(), False
+    named: set[str] = set()
+    has_var_kw = False
+    for parameter in signature.parameters.values():
+        if parameter.kind == inspect.Parameter.VAR_KEYWORD:
+            has_var_kw = True
+        elif parameter.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            named.add(parameter.name)
+    return named, has_var_kw
+
+
+def _call_agent(
+    active_agent: Any,
+    request_text: str,
+    *,
+    history: list[BaseMessage] | None = None,
+    retrieved_context: Any = None,
+) -> Any:
+    """Call an agent, passing Day 10 context only when its signature accepts it."""
     invoke = getattr(active_agent, "invoke", None)
     if not callable(invoke):
         invoke = getattr(active_agent, "run", None)
-    if callable(invoke):
-        return invoke(request_text)
-    if callable(active_agent):
-        return active_agent(request_text)
-    raise TypeError("Agent does not expose a callable interface.")
+    if not callable(invoke):
+        if callable(active_agent):
+            invoke = active_agent
+        else:
+            raise TypeError("Agent does not expose a callable interface.")
+
+    named, has_var_kw = _accepted_agent_kwargs(invoke)
+
+    def _accepts(name: str) -> bool:
+        return has_var_kw or name in named
+
+    kwargs: dict[str, Any] = {}
+    if history:
+        if _accepts("history"):
+            kwargs["history"] = list(history)
+        elif _accepts("conversation_history"):
+            kwargs["conversation_history"] = list(history)
+    if retrieved_context is not None:
+        if _accepts("retrieved_context"):
+            kwargs["retrieved_context"] = retrieved_context
+        elif _accepts("document_context"):
+            kwargs["document_context"] = retrieved_context
+        elif _accepts("retrieval_context"):
+            kwargs["retrieval_context"] = retrieved_context
+    if kwargs:
+        return invoke(request_text, **kwargs)
+    return invoke(request_text)
 
 
-def _run_agent_step(state: AgentState, active_agent: Any) -> dict[str, Any]:
+def _history_for_agent(state: AgentState, *, limit: int) -> list[BaseMessage]:
+    """Return bounded prior Human/AI history excluding the current request."""
+    messages = list(state.get("messages") or [])
+    current_id = _request_message_id(state)
+    excluded: tuple[str, ...] = ()
+    if isinstance(current_id, str) and current_id:
+        excluded = (current_id,)
+    elif messages and isinstance(messages[-1], HumanMessage):
+        # Fallback when no request id metadata is available: the trailing
+        # HumanMessage is the current request appended by input validation or
+        # supplied through the messages input shape.
+        messages = messages[:-1]
+    budget = max(1, limit - 1)
+    return select_conversation_history(messages, limit=budget, exclude_ids=excluded)
+
+
+def _run_agent_step(
+    state: AgentState,
+    active_agent: Any,
+    *,
+    settings: _GraphSettings | None = None,
+) -> dict[str, Any]:
     request_text = state.get("user_request") or ""
-    metadata = _merge_metadata(state, agent_invoked=True, execution_status="running_agent")
+    limit = _limit_for_state(state, None, settings)
+    history = _history_for_agent(state, limit=limit)
+    retrieval_context = state.get("retrieval_context")
+    retrieval_attempted = bool(
+        isinstance(retrieval_context, Mapping)
+        and retrieval_context.get("retrieval_attempted")
+    )
+    context_for_agent = retrieval_context if retrieval_attempted else None
+    memory_context = _merge_memory_context(state, history_messages_sent=len(history))
+    planning_context = _merge_planning_context(
+        state, retrieval_used=retrieval_attempted
+    )
+    common_meta: dict[str, Any] = {
+        "agent_invoked": True,
+        "execution_status": "running_agent",
+        "history_messages_sent": len(history),
+        "retrieval_used": retrieval_attempted,
+    }
+
     try:
-        raw = _call_agent(active_agent, request_text)
+        raw = _call_agent(
+            active_agent,
+            request_text,
+            history=history,
+            retrieved_context=context_for_agent,
+        )
     except Exception:
         return {
             "execution_status": "error",
@@ -438,7 +1078,11 @@ def _run_agent_step(state: AgentState, active_agent: Any) -> dict[str, Any]:
                 "message": "The agent could not process the request safely.",
                 "stage": "agent_execution",
             },
-            "execution_metadata": metadata,
+            "memory_context": memory_context,
+            "planning_context": planning_context,
+            "execution_metadata": _merge_metadata(
+                state, **common_meta, execution_status="error"
+            ),
         }
 
     try:
@@ -456,7 +1100,11 @@ def _run_agent_step(state: AgentState, active_agent: Any) -> dict[str, Any]:
                 "message": "The agent returned a response that could not be validated safely.",
                 "stage": "agent_execution",
             },
-            "execution_metadata": metadata,
+            "memory_context": memory_context,
+            "planning_context": planning_context,
+            "execution_metadata": _merge_metadata(
+                state, **common_meta, execution_status="error"
+            ),
         }
 
     records = list(response.tool_result)
@@ -492,6 +1140,8 @@ def _run_agent_step(state: AgentState, active_agent: Any) -> dict[str, Any]:
         agent_status=response.status,
         tool_count=len(records),
         execution_status="processing_tool_results" if records else "processing_request",
+        history_messages_sent=len(history),
+        retrieval_used=retrieval_attempted,
     )
     updates: dict[str, Any] = {
         "intent": _valid_intent(response.intent),
@@ -502,6 +1152,8 @@ def _run_agent_step(state: AgentState, active_agent: Any) -> dict[str, Any]:
         "tool_calls": tool_calls,
         "tool_results": [record.model_dump(mode="json") for record in records],
         "final_response": response.model_dump(mode="json"),
+        "memory_context": memory_context,
+        "planning_context": planning_context,
         "error": error,
         "execution_metadata": metadata,
     }
@@ -1031,8 +1683,13 @@ def error_handling(state: AgentState) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def final_response(state: AgentState) -> dict[str, Any]:
-    """Validate/guardrail the final response, update status and add chat reply."""
+def final_response(
+    state: AgentState,
+    config: RunnableConfig | None = None,
+    *,
+    _settings: _GraphSettings | None = None,
+) -> dict[str, Any]:
+    """Validate/guardrail the response, ground RAG answers, trim history and add chat reply."""
     request = state.get("user_request") or ""
     candidate = _candidate_from_state(state)
     error = state.get("error")
@@ -1060,6 +1717,25 @@ def final_response(state: AgentState) -> dict[str, Any]:
                 "stage": "final_response",
             }
 
+    # Day 10: enforce canonical document sources or a safe no-match/unavailable caveat.
+    response, grounding_error, grounded = _apply_document_grounding(response, state)
+    if grounding_error is not None and error is None:
+        error = _sanitize_error(grounding_error)
+
+    retrieval_context = state.get("retrieval_context")
+    retrieval_attempted = bool(
+        isinstance(retrieval_context, Mapping)
+        and retrieval_context.get("retrieval_attempted")
+    )
+    retrieval_status = (
+        retrieval_context.get("status")
+        if isinstance(retrieval_context, Mapping)
+        else None
+    )
+    source_labels = (
+        _canonical_source_labels(state) if retrieval_status == "matched" else []
+    )
+
     approval_status: ApprovalStatus = state.get("approval_status") or "not_required"
     if response.status == "needs_approval" and approval_status == "not_required":
         approval_status = "pending"
@@ -1072,6 +1748,22 @@ def final_response(state: AgentState) -> dict[str, Any]:
             }
         )
     final_execution_status = _execution_status_for_response(response.status)
+
+    # Day 10: keep the checkpointed conversation bounded via RemoveMessage updates.
+    limit = _limit_for_state(state, config, _settings)
+    existing_messages = list(state.get("messages") or [])
+    assistant_message = AIMessage(content=response.message)
+    kept_new, removals, kept_after_trim = trim_messages_update(
+        existing_messages, [assistant_message], limit=limit
+    )
+    messages_update: list[Any] = [*removals, *kept_new]
+    memory_context = _merge_memory_context(
+        state,
+        final_messages_trimmed=len(removals),
+        messages_after=len(kept_after_trim),
+        grounded_answer=grounded,
+    )
+
     metadata = _merge_metadata(
         state,
         final_status=response.status,
@@ -1080,6 +1772,9 @@ def final_response(state: AgentState) -> dict[str, Any]:
         tool_count=len(response.tool_result),
         completed=True,
         protected_action_executed=False,
+        grounded_in_documents=grounded,
+        source_references=source_labels,
+        retrieval_used=retrieval_attempted,
     )
     return {
         "final_response": response.model_dump(mode="json"),
@@ -1089,7 +1784,8 @@ def final_response(state: AgentState) -> dict[str, Any]:
         "approval_status": approval_status,
         "error": error,
         "execution_status": final_execution_status,
-        "messages": [AIMessage(content=response.message)],
+        "messages": messages_update,
+        "memory_context": memory_context,
         "execution_metadata": metadata,
     }
 
@@ -1156,7 +1852,9 @@ def _build_agent_graph(
     checkpointer: Any = None,
     agent: Any = None,
     tools: Any = None,
+    settings: _GraphSettings | None = None,
 ) -> Any:
+    active_settings = settings if settings is not None else _GraphSettings()
     if agent is not None:
         if not (
             callable(getattr(agent, "invoke", None))
@@ -1171,17 +1869,26 @@ def _build_agent_graph(
             tools=get_agent_tools() if tools is None else tools,
         )
 
+    def input_validation_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        return input_validation(state, config, _settings=active_settings)
+
+    def request_processing_node(state: AgentState) -> dict[str, Any]:
+        return request_processing(state, _settings=active_settings)
+
     def agent_execution(state: AgentState) -> dict[str, Any]:
-        return _run_agent_step(state, active_agent)
+        return _run_agent_step(state, active_agent, settings=active_settings)
+
+    def final_response_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        return final_response(state, config, _settings=active_settings)
 
     workflow = StateGraph(AgentState)
-    workflow.add_node("input_validation", input_validation)
-    workflow.add_node("request_processing", request_processing)
+    workflow.add_node("input_validation", input_validation_node)
+    workflow.add_node("request_processing", request_processing_node)
     workflow.add_node("agent_execution", agent_execution)
     workflow.add_node("tool_result_processing", tool_result_processing)
     workflow.add_node("human_approval", human_approval)
     workflow.add_node("error_handling", error_handling)
-    workflow.add_node("final_response", final_response)
+    workflow.add_node("final_response", final_response_node)
 
     workflow.add_edge(START, "input_validation")
     workflow.add_conditional_edges(
@@ -1269,8 +1976,13 @@ def build_graph(
     *,
     agent: Any = None,
     tools: Any = None,
+    max_history_messages: int | None = None,
+    rag_db_path: str | Path | None = None,
+    documents_dir: str | Path | None = None,
+    rag_top_k: int | None = None,
+    rag_auto_index: bool | None = None,
 ) -> Any:
-    """Build and compile the Day 9 SMB-19 agent graph.
+    """Build and compile the Days 9-10 SMB-19 agent graph.
 
     The compiled graph expects ``config={"configurable": {"thread_id": ...}}``
     for checkpoint persistence and approval resumption. It can be invoked with
@@ -1278,9 +1990,25 @@ def build_graph(
     shape. An explicit Day 8 ``agent`` (or ``llm``/``tools``) can be injected
     for deterministic offline testing.
 
+    Day 10 optional settings:
+    - ``max_history_messages`` bounds persisted/agent conversation history
+      (validated integer 2-200; otherwise ``SMB19_MAX_HISTORY_MESSAGES`` /
+      default 20 are resolved per request);
+    - ``rag_db_path``, ``documents_dir``, ``rag_top_k`` and ``rag_auto_index``
+      configure conditional local document retrieval (otherwise
+      ``SMB19_RAG_DB_PATH``, ``SMB19_DOCUMENTS_DIR``, ``SMB19_RAG_TOP_K`` and
+      ``SMB19_RAG_AUTO_INDEX`` / defaults are used).
+
     Passing the template :class:`app.llm.OfflineLLM` keeps the legacy Day 5
     template graph available for the original scaffold tests and evals.
     """
+    settings = _GraphSettings.create(
+        max_history_messages=max_history_messages,
+        rag_db_path=rag_db_path,
+        documents_dir=documents_dir,
+        rag_top_k=rag_top_k,
+        rag_auto_index=rag_auto_index,
+    )
     if agent is not None and (llm is not None or tools is not None):
         raise ValueError("Provide either agent or llm/tools, not both.")
     if agent is None and isinstance(llm, OfflineLLM):
@@ -1290,6 +2018,7 @@ def build_graph(
         checkpointer=checkpointer,
         agent=agent,
         tools=tools,
+        settings=settings,
     )
 
 
@@ -1321,11 +2050,7 @@ def _safe_run_failure_state(
     if text:
         messages.append(HumanMessage(content=text[:MAX_REQUEST_LENGTH]))
     messages.append(AIMessage(content=response.message))
-    resolved_session = (
-        session_id.strip()
-        if isinstance(session_id, str) and session_id.strip()
-        else thread_id.strip()
-    )
+    resolved_session, session_source = resolve_session_id(session_id, thread_id)
     return {
         "user_request": text[:MAX_REQUEST_LENGTH],
         "session_id": resolved_session,
@@ -1335,6 +2060,21 @@ def _safe_run_failure_state(
         "tool_calls": [],
         "tool_results": [],
         "planning_context": {},
+        "retrieval_context": empty_retrieval_context(),
+        "sources": [],
+        "memory_context": {
+            "history_limit": resolve_history_limit(),
+            "history_messages_available": 0,
+            "history_messages_kept": 0,
+            "history_messages_trimmed": 0,
+            "history_messages_sent": 0,
+            "final_messages_trimmed": 0,
+            "messages_after": len(messages),
+            "request_message_id": None,
+            "session_id": resolved_session,
+            "session_source": session_source,
+            "grounded_answer": False,
+        },
         "requires_human_approval": False,
         "approval_reason": None,
         "approval_status": "not_required",
@@ -1348,7 +2088,11 @@ def _safe_run_failure_state(
         "execution_metadata": {
             "workflow": WORKFLOW_NAME,
             "session_id": resolved_session,
+            "session_id_source": session_source,
             "protected_action_executed": False,
+            "retrieval_used": False,
+            "grounded_in_documents": False,
+            "source_references": [],
             "completed": True,
             "final_status": "error",
         },
@@ -1365,6 +2109,11 @@ def run_graph(
     checkpointer: Any = None,
     graph: Any = None,
     session_id: str | None = None,
+    max_history_messages: int | None = None,
+    rag_db_path: str | Path | None = None,
+    documents_dir: str | Path | None = None,
+    rag_top_k: int | None = None,
+    rag_auto_index: bool | None = None,
 ) -> dict[str, Any]:
     """Invoke the compiled workflow with one user request and thread config.
 
@@ -1373,6 +2122,9 @@ def run_graph(
     the run, the returned state contains ``__interrupt__``; pass the same graph
     (or build a new graph with the same checkpointer) and thread id to
     :func:`resume_approval` to submit an explicit decision.
+
+    Day 10 settings are forwarded to :func:`build_graph` when no prebuilt
+    ``graph`` is supplied.
     """
     config = make_thread_config(thread_id)
     compiled = graph if graph is not None else build_graph(
@@ -1380,6 +2132,11 @@ def run_graph(
         checkpointer=checkpointer,
         agent=agent,
         tools=tools,
+        max_history_messages=max_history_messages,
+        rag_db_path=rag_db_path,
+        documents_dir=documents_dir,
+        rag_top_k=rag_top_k,
+        rag_auto_index=rag_auto_index,
     )
     payload: dict[str, Any] = {"user_request": user_request}
     if isinstance(session_id, str) and session_id.strip():

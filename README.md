@@ -4,26 +4,27 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 8 of 20).**
-> The repository currently contains the Ziro agent scaffold, a working Python
+> **Project status: under development (Day 10 of 20).**
+> The repository contains the Ziro agent scaffold, a working Python
 > environment, the Day 2 problem definition, the Day 3 synthetic data schema
 > ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), the Day 4 synthetic dataset and data
 > card ([`DATA_CARD.md`](DATA_CARD.md)), the Day 5 agent design
-> ([`DESIGN.md`](DESIGN.md)), the Day 6 local SQLite data-access layer and
-> read-only **database lookup and search** tools, the Day 7 local **simulated
-> messaging, payment, calendar and document-metadata** tools, the Day 8
-> **system prompt, tool registry, structured output schema and tool-calling
-> agent interface**, and this documentation. The Day 6, Day 7 and Day 8 code
-> are standalone foundations: they are **not yet wired into the LangGraph
-> workflow, `app/tools/__init__.py` (`TOOLS`), or the API**. Day 7 messages
-> and payments are local simulations only — nothing is sent to real channels
-> and no real payment gateway moves money. The Day 8 agent registers only the
-> existing Day 6 and Day 7 wrappers, has **no production or dispatch release
-> tools**, and always requires explicit plant manager approval for release
-> requests. The wider SMB-19 domain logic — order intake, inventory checks,
-> BOM explosion, capacity planning, dispatch planning and plan publishing —
-> **is not implemented yet**. The template demo graph and tools are
-> placeholders and are clearly labelled as such below.
+> ([`DESIGN.md`](DESIGN.md)), the Day 6 local SQLite read-only **database
+> lookup and search** tools, the Day 7 local **simulated messaging, payment,
+> calendar and document-metadata** tools, the Day 8 **system prompt, tool
+> registry, structured output schema and tool-calling agent**, the Day 9
+> **seven-node LangGraph workflow** (now wired to the Day 6-8 tools and agent),
+> and the Day 10 **conversation memory and local keyword RAG** inside that
+> graph. Day 10 retrieval uses local SQLite FTS5 keyword search (with an escaped
+> `LIKE` fallback) — it does **not** use embeddings or vector semantic search.
+> Day 7 messages, payments, calendar events and document metadata remain local
+> simulations only. The agent registers only the existing Day 6 and Day 7
+> wrappers, has **no production or dispatch release tools**, and always
+> requires explicit plant manager approval for release requests; even an
+> approved release is recorded but never executed. The wider SMB-19 domain
+> logic — order intake, inventory checks, BOM explosion, capacity planning,
+> dispatch planning and plan publishing — **is not implemented yet**. The
+> template demo graph and tools remain as clearly labelled placeholders.
 
 ---
 
@@ -83,36 +84,47 @@ START
   -> END
 ```
 
-The scaffold in this repository already provides the generic control pattern
-that the SMB-19 graph will follow:
+The repository now contains **a working Day 9/10 LangGraph agent workflow**
+with exactly seven nodes:
 
 ```
-START -> agent -> (tool call?) -> approval -> tools -> agent -> ... -> END
+START
+  -> input_validation        validate request, resolve session, bound history
+  -> request_processing      classify scope, conditional local RAG retrieval
+  -> agent_execution        Day 8 SMB19Agent with history + retrieved context
+  -> tool_result_processing inspect verified Day 6/7 tool evidence
+  -> human_approval         interrupt/resume checkpoint (release requests)
+  -> final_response         validate/ground response, append AI message, trim
+  -> END
+  (errors route through error_handling -> final_response)
 ```
 
-- **agent** — the model reads the conversation and either answers or requests a
-  tool.
-- **approval** — tools that change the outside world stop here until a human
-  sets `approved = True`.
-- **tools** — the approved tool runs and returns its result to the agent.
-
-The domain nodes above are the planned SMB-19 specialization. They are not
-present in the code yet.
+The Day 5 template graph (`agent -> approval -> tools -> agent`) is still
+available through `build_template_graph()` / `build_graph(OfflineLLM())` for
+the original scaffold API and tests. The planned SMB-19 domain workflow above
+is the design target; its domain planning nodes (order intake, stock/BOM/
+capacity calculation, plan drafting and publishing) are **not implemented
+yet**. The implemented graph handles conversation, approved data/tool lookups,
+simulated operations, local document questions and the human-approval
+checkpoint around release requests.
 
 ## 4. Main features (planned)
 
 | Feature | What it will do | Status |
 |---|---|---|
-| Database lookup (Day 6) | Retrieve one manufacturing record by allowlisted table and primary key from a local read-only SQLite database | Implemented as a standalone core function + optional LangChain wrapper; not wired into the graph/API yet |
-| Database search (Day 6) | Case-insensitive literal text search over approved columns with optional exact-match filters and bounded pagination | Implemented as a standalone core function + optional LangChain wrapper; not wired into the graph/API yet |
-| Mock messaging (Day 7) | Prepare/validate messages, simulate local delivery (sent/failed), retrieve, search and list messages | Implemented as standalone core functions + optional LangChain wrappers; local simulation only, no real email/SMS/WhatsApp, not wired into the graph/API yet |
-| Simulated payments (Day 7) | Create/retrieve/search/list local payment records and enforce status transitions | Implemented as standalone core functions + optional LangChain wrappers; local mock only, no gateway or real money, not wired into the graph/API yet |
-| Local calendar (Day 7) | Create/retrieve/search/list/update/cancel local planning events with conflict detection | Implemented as standalone core functions + optional LangChain wrappers; local SQLite only, no external calendar sync, not wired into the graph/API yet |
-| Document registry (Day 7) | Register/search/list document metadata and safely verify optional relative file references | Implemented as standalone core functions + optional LangChain wrappers; metadata only, no file contents, not wired into the graph/API yet |
-| System prompt and prompt layer (Day 8) | Reusable SMB-19 system prompt covering identity, responsibilities, all 12 mandatory safety rules, response format and human-approval rules | Implemented in `app/prompts/system_prompt.py`; standalone, not wired into the graph/API yet |
+| Database lookup (Day 6) | Retrieve one manufacturing record by allowlisted table and primary key from a local read-only SQLite database | Implemented and exposed through the Day 9/10 workflow via the Day 8 tool registry (same 18 approved tools) |
+| Database search (Day 6) | Case-insensitive literal text search over approved columns with optional exact-match filters and bounded pagination | Implemented and exposed through the Day 9/10 workflow via the Day 8 tool registry |
+| Mock messaging (Day 7) | Prepare/validate messages, simulate local delivery (sent/failed), retrieve, search and list messages | Implemented as standalone tools and exposed to the agent; local simulation only, no real email/SMS/WhatsApp |
+| Simulated payments (Day 7) | Create/retrieve/search/list local payment records and enforce status transitions | Implemented as standalone tools and exposed to the agent; local mock only, no gateway or real money |
+| Local calendar (Day 7) | Create/retrieve/search/list/update/cancel local planning events with conflict detection | Implemented as standalone tools and exposed to the agent; local SQLite only, no external calendar sync |
+| Document registry (Day 7) | Register/search/list document metadata and safely verify optional relative file references | Implemented as standalone tools and exposed to the agent; metadata only |
+| System prompt and prompt layer (Day 8) | Reusable SMB-19 system prompt covering identity, responsibilities, all 12 mandatory safety rules, response format and human-approval rules | Implemented in `app/prompts/system_prompt.py` and used by the graph's agent |
 | Tool registry (Day 8) | Register the 18 approved Day 6/7 LangChain wrappers for model tool calling | Implemented in `app/prompts/tool_registry.py` via `get_agent_tools()` / `get_tool_map()`; excludes template demo tools, `list_*` wrappers and any release tools |
-| Structured agent response (Day 8) | Strict Pydantic schema for status, intent, message, real tool evidence, approval fields and next action, plus deterministic guardrails | Implemented in `app/prompts/structured_output.py`; invalid status/intent rejected; release, simulation and unverified-success guardrails applied |
-| Tool-calling agent interface (Day 8) | Lazy LLM initialization with `LLM_MODEL`/`LLM_TEMPERATURE`, bound tools, bounded multi-round tool calls and structured output with validated fallback | Implemented in `app/prompts/agent.py` (`SMB19Agent` / `run_agent`); tested offline with mocked models; not wired into `app/graph.py` or `app/api.py` yet |
+| Structured agent response (Day 8) | Strict Pydantic schema for status, intent, message, real tool evidence, approval fields and next action, plus deterministic guardrails | Implemented in `app/prompts/structured_output.py`; release, simulation and unverified-success guardrails applied in the graph |
+| Tool-calling agent interface (Day 8) | Lazy LLM initialization with `LLM_MODEL`/`LLM_TEMPERATURE`, bound tools, bounded multi-round tool calls and structured output with validated fallback | Implemented in `app/prompts/agent.py`; wired into `agent_execution` and accepts bounded history + retrieved context |
+| LangGraph workflow (Day 9) | Seven-node `StateGraph` with conditional routing, thread-scoped checkpointing, explicit approval interrupt/resume and structured state/response | Implemented in `app/graph.py` and `app/state.py`; preserves the template graph for offline scaffold compatibility |
+| Conversation memory (Day 10) | Checkpointed `messages` history per `thread_id`, configurable bounded history/trimming, safe session IDs, follow-up context passed to the agent | Implemented in `app/memory.py`, `app/graph.py` and `app/prompts/agent.py` |
+| Local RAG (Day 10) | Safely ingest local `.txt/.md/.markdown/.csv/.pdf` documents into SQLite FTS5, keyword retrieval only when document knowledge is needed, canonical source grounding, safe no-match/unavailable responses | Implemented in `app/rag/` and integrated into `request_processing` / `final_response`; keyword search only, no embeddings |
 | Order intake | Load and normalize the day's customer orders | Planned |
 | Finished-goods check | Allocate available FG stock to orders | Planned |
 | BOM explosion | Calculate raw-material requirements per order | Planned |
@@ -121,14 +133,14 @@ present in the code yet.
 | Production plan | Sequence jobs by priority and due date | Planned |
 | Dispatch plan | Group ready orders into dispatch runs | Planned |
 | Explanations | Show the constraint behind each plan line | Planned |
-| Human approval | Block publishing until a planner approves | Scaffold only |
+| Human approval | Block publishing until a planner approves | Implemented as the Day 9/10 release-request interrupt/resume checkpoint (decision recorded, never executed); authentication and review UI planned |
 | Audit trail | Record plan versions, approvals and changes | Planned |
 
 ## 5. Technology stack
 
 The stack below is the one provided by the Ziro `agent-template` scaffold and
-used for the Day 1 environment. It is the working baseline until the SMB-19
-specification names additional tools.
+used for the Day 1 environment, extended by the Day 6-10 local layers. It is
+the working baseline until the SMB-19 specification names additional tools.
 
 | Layer | Technology | Version installed (Day 1) |
 |---|---|---|
@@ -143,13 +155,16 @@ specification names additional tools.
 | Local database (Day 6) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
 | Local mock tool store (Day 7) | SQLite via Python stdlib `sqlite3` (no extra dependency) | SQLite 3.49.1 |
 | LLM tool calling (Day 8) | `langchain.chat_models.init_chat_model`, `bind_tools`, `with_structured_output` | langchain 1.7.0 / langchain-core 1.9.5; no provider package installed |
+| Conversation memory and checkpoints (Days 9-10) | LangGraph `StateGraph` checkpointing keyed by `thread_id`; default in-process `MemorySaver` | langgraph 1.3.4; no durable checkpointer configured |
+| Local RAG (Day 10) | SQLite FTS5 keyword index (`bm25` ranking) + escaped `LIKE` keyword fallback; optional `pypdf` for PDFs (not installed) | SQLite 3.49.1; no embedding model, vector store or semantic-search dependency |
 | Model provider | Optional, chosen in `.env` | none installed yet |
 
 Model providers are optional: with `LLM_MODEL` empty the scaffold runs in
-offline rule-based mode, so the graph and tests work without an API key.
-The Day 8 agent layer calls `get_llm(require_model=True)` instead, so it
-reports a clear configuration error rather than silently using the offline
-stand-in; its tests use an offline scripted fake model.
+offline rule-based mode, so the template graph, evals and tests work without
+an API key. The Day 8 agent (wired into the Day 9/10 graph) calls
+`get_llm(require_model=True)` instead, so it reports a clear configuration
+error rather than silently using the offline stand-in; all tests use an
+offline scripted fake model.
 
 ## 6. Repository structure
 
@@ -158,19 +173,26 @@ smb-19-production-and-dispatch-planning-agent/
 ├── .github/workflows/tests.yml   CI: install dependencies and run tests
 ├── app/
 │   ├── __init__.py
-│   ├── api.py                    FastAPI app: /health, /chat, /approve
+│   ├── api.py                    FastAPI app: /health, /chat, /approve (template graph offline; Day 9/10 graph when LLM_MODEL is set)
 │   ├── database.py               Day 6 SQLite schema allowlist, read-only connections, CSV initializer
-│   ├── graph.py                  LangGraph agent graph (template demo)
+│   ├── graph.py                  Days 9-10 seven-node LangGraph workflow (+ legacy template graph builder)
 │   ├── llm.py                    Model selection, temperature/credential validation + offline fallback (Days 1, 8)
+│   ├── memory.py                 Day 10 conversation-history limit, session-ID and trimming helpers
 │   ├── mock_store.py             Day 7 separate local mock SQLite store + shared validation helpers
-│   ├── state.py                  Graph state (messages, pending action, approval)
+│   ├── state.py                  Day 9/10 AgentState (messages, planning, retrieval, approval, response) + template state
 │   ├── prompts/
 │   │   ├── __init__.py           Day 8 package exports
-│   │   ├── agent.py              Day 8 reusable tool-calling agent interface
+│   │   ├── agent.py              Day 8 tool-calling agent (used by the graph; accepts bounded history + retrieved context)
 │   │   ├── structured_output.py  Day 8 Pydantic schema, tool-result parsing and guardrails
 │   │   ├── system.md             System prompt (template placeholder, unchanged)
 │   │   ├── system_prompt.py      Day 8 reusable SMB-19 system prompt
 │   │   └── tool_registry.py      Day 8 registry of 18 approved LangChain wrappers
+│   ├── rag/
+│   │   ├── __init__.py           Day 10 RAG package exports
+│   │   ├── ingestion.py          Safe local document/directory ingestion, duplicate/update handling
+│   │   ├── retrieval.py          Conditional retrieval decision, FTS5/LIKE keyword search, guarded context formatting
+│   │   ├── store.py              SQLite document/chunk store + FTS5 index and escaped LIKE fallback
+│   │   └── text.py               Safe extraction (.txt/.md/.markdown/.csv/.pdf), candidate redaction, metadata chunking
 │   └── tools/
 │       ├── __init__.py           TOOLS list and NEEDS_APPROVAL set (template tools only)
 │       ├── database_tools.py     Day 6 core lookup/search functions + optional LangChain wrappers
@@ -181,11 +203,13 @@ smb-19-production-and-dispatch-planning-agent/
 │       └── example_tool.py       Demo lookup/send tools (template only)
 ├── config/client.yaml            Per-client settings (template placeholder)
 ├── data/
-│   ├── README.md                 Synthetic-data policy
+│   ├── README.md                 Synthetic-data policy + Day 10 sample documents
 │   ├── *.csv                     20 generated SMB-19 synthetic tables (Day 4)
 │   ├── generation_manifest.json  Generation provenance, sources and counts
+│   ├── documents/                Day 10 fictional sample docs for local RAG (4 files)
 │   ├── smb19.db                  Optional local SQLite build (generated, git-ignored)
 │   ├── smb19_tools.db            Optional Day 7 mock tool store (local, generated, git-ignored)
+│   ├── rag_index.db              Optional Day 10 local RAG index (generated, git-ignored)
 │   └── sample.json               Demo records generated for the template
 ├── evals/
 │   ├── conversations.yaml        Scripted test conversations (template demo)
@@ -209,6 +233,10 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── test_llm_configuration.py Day 8 LLM configuration, credential and temperature tests
 │   ├── test_prompt_layer.py      Day 8 prompt, tool registry, schema and guardrail tests
 │   ├── test_agent_layer.py       Day 8 tool-calling agent interface tests
+│   ├── test_day9_graph.py        Day 9 seven-node workflow, routing, state and approval tests
+│   ├── test_day10_memory.py      Day 10 history limit/trimming, session isolation and follow-up tests
+│   ├── test_day10_rag.py         Day 10 ingestion, FTS5/LIKE retrieval, grounding and safe-error tests
+│   ├── test_day10_integration.py Day 10 graph/API integration (memory + conditional RAG + approval)
 │   ├── test_environment.py       Day 1 environment checks
 │   ├── test_graph.py             Graph tests
 │   └── test_tools.py             Tool tests
@@ -233,14 +261,19 @@ dataset plus [`DATA_CARD.md`](DATA_CARD.md), and Day 5 documents the agent
 architecture in [`DESIGN.md`](DESIGN.md). Day 6 adds the local SQLite data
 layer, initializer and read-only lookup/search tools described in section 10.
 Day 7 adds the separate local mock SQLite store and simulated messaging,
-payment, calendar and document-metadata tools described in section 10. Day 8
-adds the standalone prompt, tool-registry, structured-output and tool-calling
-agent layer under `app/prompts/` plus the LLM configuration updates in
-`app/llm.py`, also described in section 10. The planning workflow itself
-(order intake, inventory/BOM/capacity planning, drafting and publishing
-plans) is not implemented yet, and none of the Day 6, Day 7 or Day 8 code is
-connected to the template graph or API. `EVALS.md` and `ADOPTION.md` are
-still template placeholders and will be filled in on their respective days.
+payment, calendar and document-metadata tools. Day 8 adds the prompt,
+tool-registry, structured-output and tool-calling agent layer under
+`app/prompts/` plus the LLM configuration updates in `app/llm.py`. Day 9 wires
+the Day 6-8 layer into a seven-node LangGraph workflow in `app/graph.py` with
+thread-scoped state and an explicit approval interrupt/resume checkpoint. Day
+10 adds checkpointed conversation memory, local document ingestion/retrieval
+(keyword/FTS5 only, no embeddings) and canonical source grounding to that same
+seven-node graph, plus four fictional sample documents under
+`data/documents/`. The SMB-19 domain planning logic (order intake,
+inventory/BOM/capacity planning, drafting and publishing plans) is still not
+implemented, and the terminal CLI plus the offline default API mode remain the
+template demo. `EVALS.md` and `ADOPTION.md` are still template placeholders and
+will be filled in on their respective days.
 
 ## 7. Python environment setup (Windows)
 
@@ -322,7 +355,11 @@ placeholders only.
 | `LLM_TEMPERATURE` | No | Optional Day 8 sampling temperature for the configured chat model, `0.0`-`2.0`. Empty = `0.0`. |
 | `SMB19_DB_PATH` | No | Local SQLite database path for the Day 6 read-only tools. Empty = `data/smb19.db`. The database must be initialized separately (section 10). |
 | `SMB19_TOOLS_DB_PATH` | No | Local SQLite path for the Day 7 mock tool store. Empty = `data/smb19_tools.db`. The store schema is created automatically on first use; keep local DB files out of Git (section 10). |
-| `SMB19_DOCUMENTS_DIR` | No | Root directory used to verify relative document file references for the Day 7 document tools. Empty = `data/documents`. Files are checked safely and never read into responses. |
+| `SMB19_DOCUMENTS_DIR` | No | Root directory used to verify relative document file references for the Day 7 document tools and as the Day 10 local RAG source-document directory. Empty = `data/documents`. Day 7 tools check metadata only; Day 10 reads and indexes supported files locally when retrieval runs. |
+| `SMB19_MAX_HISTORY_MESSAGES` | No | Day 10 conversation-history window kept in graph state and passed to the agent (`2`-`200`, default `20`). Invalid environment values fall back to the default. |
+| `SMB19_RAG_DB_PATH` | No | Day 10 local SQLite FTS5 document index path. Empty = `data/rag_index.db` (generated, git-ignored). |
+| `SMB19_RAG_TOP_K` | No | Day 10 maximum retrieved chunks per document question (`1`-`20`, default `4`). |
+| `SMB19_RAG_AUTO_INDEX` | No | Day 10 auto-ingest supported local documents from `SMB19_DOCUMENTS_DIR` before retrieval (`true`/`false`, default `true`). |
 | `GOOGLE_API_KEY` | Only for Gemini | Google AI API key |
 | `OPENAI_API_KEY` | Only for OpenAI | OpenAI API key |
 | `GROQ_API_KEY` | Only for Groq | Groq API key |
@@ -339,13 +376,23 @@ Rules:
 - `LLM_MODEL` and `LLM_TEMPERATURE` are read from the process environment.
   `LLM_TEMPERATURE` is validated as a finite number in `0.0`-`2.0` and
   defaults to `0.0`.
-- `SMB19_DB_PATH`, `SMB19_TOOLS_DB_PATH` and `SMB19_DOCUMENTS_DIR` are read
-  from the process environment. The API and terminal demo load `.env` at
-  startup; for standalone scripts, either export the variables in your shell
-  (for example `$env:SMB19_DB_PATH = "C:\path\to\smb19.db"` or
+- `SMB19_DB_PATH`, `SMB19_TOOLS_DB_PATH`, `SMB19_DOCUMENTS_DIR`,
+  `SMB19_MAX_HISTORY_MESSAGES`, `SMB19_RAG_DB_PATH`, `SMB19_RAG_TOP_K` and
+  `SMB19_RAG_AUTO_INDEX` are read from the process environment. The API and
+  terminal demo load `.env` at startup; for standalone scripts, either export
+  the variables in your shell (for example
+  `$env:SMB19_DB_PATH = "C:\path\to\smb19.db"` or
   `$env:SMB19_TOOLS_DB_PATH = "C:\temp\smb19_tools.db"` in PowerShell) or pass
   paths explicitly to the core functions (`db_path`, `documents_dir`) or
   `scripts/init_db.py --db`.
+- Day 10 graph settings can also be passed explicitly to `build_graph()` /
+  `run_graph()` (`max_history_messages`, `rag_db_path`, `documents_dir`,
+  `rag_top_k`, `rag_auto_index`); explicit values are validated and take
+  precedence over the environment. Invalid explicit values raise `ValueError`
+  at build time; unset settings resolve from the environment/defaults per
+  request. A per-invocation
+  `config={"configurable": {"thread_id": ..., "max_history_messages": ...}}`
+  can override the history window for that run.
 
 ## 10. Running the project
 
@@ -402,10 +449,12 @@ is missing from an existing database they return `database_error`
 
 The Day 6 tools live in `app/tools/database_tools.py`; the schema allowlist,
 read-only connection helper and CSV initializer live in `app/database.py`.
-They are **standalone foundations**: they are not added to
-`app/tools/__init__.py` (`TOOLS`), not used by `app/graph.py`, and not exposed
-through `app/api.py`. The template tools `lookup_record` and `send_message` in
-`app/tools/example_tool.py` remain separate demo placeholders.
+Day 9 exposes the two approved wrappers (`lookup_manufacturing_record`,
+`search_manufacturing_records`) to the agent through
+`app/prompts/tool_registry.py` and the seven-node graph; they are still not
+added to the template `app/tools/__init__.py` (`TOOLS`) list. The template
+tools `lookup_record` and `send_message` in `app/tools/example_tool.py`
+remain separate demo placeholders.
 
 The module has three clearly separated parts:
 
@@ -655,10 +704,12 @@ store path:
   `list_manufacturing_documents`
 
 The wrappers do not expose `db_path` (or `documents_dir` for documents), so a
-tool caller cannot point them at arbitrary files. They are standalone and are
-**not** added to `app/tools/__init__.py` (`TOOLS`), `app/graph.py` or
-`app/api.py`; the existing template tools (`lookup_record`, `send_message`)
-remain demo placeholders and are unchanged.
+tool caller cannot point them at arbitrary files. Day 9 registers the approved
+subset (18 wrappers total, excluding the `list_*` wrappers) in
+`app/prompts/tool_registry.py` for the agent and seven-node graph; they are
+still **not** added to the template `app/tools/__init__.py` (`TOOLS`) list. The
+existing template tools (`lookup_record`, `send_message`) remain demo
+placeholders and are unchanged.
 
 Example core usage from the repository root. It points the mock store at a
 temp-style path so nothing is written inside the repository; adjust paths as
@@ -731,9 +782,11 @@ case-insensitive) with literal substring matching and exact-match filters.
 
 Day 8 adds the prompt, tool-registration, structured-output and reusable
 tool-calling agent layer. It lives under `app/prompts/` and reuses the
-existing Day 6/7 LangChain wrappers. It is **standalone**: it leaves
-`app/prompts/system.md` unchanged and is not wired into `app/graph.py`,
-`app/tools/__init__.py` (`TOOLS`) or `app/api.py`.
+existing Day 6/7 LangChain wrappers. It leaves `app/prompts/system.md`
+unchanged. Day 9 wires this layer into the seven-node graph in `app/graph.py`
+(and into `app/api.py` when `LLM_MODEL` is configured); Day 10 extends the
+agent invocation with bounded conversation history and guarded local-document
+retrieval context.
 
 **System prompt** (`app/prompts/system_prompt.py`). `SYSTEM_PROMPT` (also
 exported as `SMB19_SYSTEM_PROMPT`; read it with `get_system_prompt()`;
@@ -843,35 +896,315 @@ agent = SMB19Agent(llm=model, tools=get_agent_tools(), max_tool_rounds=3)
 response = agent.invoke("Look up customer CUST-001")
 ```
 
-**Day 8 limitations.** This layer is standalone and is not yet connected to
-`app/graph.py`, `app/api.py` or `app/tools/__init__.py`, and it has no CLI. No
-live LLM provider package is installed in the Day 8 environment, so live
-tool-calling and structured-output calls were not exercised end to end; all
-tests are offline. The agent can retrieve records and prepare planning
-recommendations, but it has no production/dispatch release tool and cannot
-publish plans: release requests always stop at `needs_approval` for explicit
-plant manager approval. The domain planning logic (order intake, BOM/material
-checks, capacity planning, plan drafting) is still planned. There is no
-conversation memory or streaming, and the messaging, payment, calendar and
-document stores remain local simulations.
+**Day 8 limitations.** Day 9 wires this layer into the seven-node graph and
+API (when a model is configured); there is no separate agent CLI. No live LLM
+provider package is installed in this environment, so live tool-calling and
+structured-output calls were not exercised end to end; all tests are offline.
+The agent can retrieve records and prepare planning recommendations, but it
+has no production/dispatch release tool and cannot publish plans: release
+requests always stop at `needs_approval` for explicit plant manager approval.
+The domain planning logic (order intake, BOM/material checks, capacity
+planning, plan drafting) is still planned. There is no token streaming. Day 10
+adds conversation memory and local keyword RAG inside the graph, while the
+messaging, payment, calendar and document-metadata tools remain local
+simulations.
 
-### Current state (Day 8)
+### LangGraph workflow and approval checkpoint (Day 9)
 
-There is no SMB-19 planning application or planning workflow to run yet. Day 3
-delivered the synthetic data design in [`DATA_SCHEMA.md`](DATA_SCHEMA.md); Day 4
-delivered the generated CSVs, manifest, validator and
-[`DATA_CARD.md`](DATA_CARD.md); Day 5 documented the agent architecture in
-[`DESIGN.md`](DESIGN.md); Day 6 adds the local SQLite initializer and standalone
-read-only lookup/search tools; Day 7 adds the separate local mock store and
-simulated messaging, payment, calendar and document-metadata tools described
-above; Day 8 adds the standalone prompt, tool registry, structured-output and
-tool-calling agent layer. None of the Day 6, Day 7 or Day 8 code is wired into
-the graph, `TOOLS` or API. The commands below exercise the **template
-scaffold** only, to prove the environment and approval wiring work. They do not
-use the Day 6, Day 7 or Day 8 layer and do not produce a production or dispatch
-plan.
+Day 9 replaces the template demo as the main workflow with a compiled
+`StateGraph` in `app/graph.py` and an explicit `AgentState` in `app/state.py`.
+The graph keeps **exactly seven nodes**:
 
-Terminal chat demo:
+```
+START
+  -> input_validation        validate/sanitize request, resolve session/thread id, bound history
+  -> request_processing      classify request scope, decide tool/document needs, conditional RAG
+  -> agent_execution         run the Day 8 SMB19Agent with system prompt, history, context and approved tools
+  -> tool_result_processing  inspect verified tool evidence, reject missing/failed evidence
+  -> human_approval          interrupt/resume checkpoint when plant manager approval is required
+  -> final_response          validate response + guardrails, append AI message, trim history
+  -> error_handling          safe sanitized error response on failure paths
+  -> END
+```
+
+Conditional edges route failures from input validation, request processing,
+agent execution and tool-result processing through `error_handling` before
+`final_response`. The workflow name remains
+`WORKFLOW_NAME = "smb19_day9_agent_graph"`, and the `AgentResponse` schema and
+its eight fields (`status`, `intent`, `message`, `tool_used`, `tool_result`,
+`requires_human_approval`, `approval_reason`, `next_action`) are unchanged from
+Day 8. `AgentState` replaces the template's `approved` flag and
+`pending_action` with explicit request, scope, tool-call/tool-result,
+planning, approval, error, final-response and execution-metadata fields.
+
+**Building and invoking.** `build_graph(llm=None, checkpointer=None, *,
+agent=None, tools=None, ...)` builds the Day 9/10 workflow. Passing
+`OfflineLLM` with no agent/tools, or calling `build_template_graph()`, builds
+the legacy template graph instead so the original scaffold tests and the
+offline API behaviour keep working. Callers supply a valid
+`config={"configurable": {"thread_id": "..."}}` (or use
+`make_thread_config(thread_id)`); `run_graph(user_request, thread_id=...,
+graph=...)` is the single-request helper. `get_llm(require_model=True)` is
+still required for a live model, so tests inject an offline scripted model /
+agent.
+
+```python
+from langgraph.checkpoint.memory import MemorySaver
+from app.graph import build_graph, run_graph, resume_approval
+
+graph = build_graph(checkpointer=MemorySaver())  # live use needs LLM_MODEL + provider package/key
+out = run_graph("Look up customer CUST-001", thread_id="planning-demo-1", graph=graph)
+print(out["final_response"]["message"])
+
+# For a release request the run pauses with out["__interrupt__"] set:
+# out = run_graph("Release production now", thread_id="planning-demo-2", graph=graph)
+# done = resume_approval(graph, "planning-demo-2", {
+#     "decision": "approved",
+#     "approver_id": "PM-01",
+#     "approver_role": "plant_manager",
+#     "comments": "Reviewed plant manager approval",
+# })
+```
+
+**Approval checkpoint.** Release requests (including requests that mention a
+policy or look like a normal tool request) set `requires_human_approval=True`
+and pause at `human_approval` using LangGraph `interrupt()`. The pause is
+stored in the checkpointer under that `thread_id`; re-invoking the finished
+thread with `graph.invoke(None, config)` does not duplicate messages or call
+the model again. `resume_approval(graph, thread_id, decision)` validates an
+explicit payload: a decision of `approved`/`rejected`/`changes_requested`
+(missing or `None` is invalid and never treated as approval), an approver role
+`plant_manager` (plant-manager alias accepted; other roles are rejected with
+`approver_not_plant_manager`) and optional approver id/comments. Approved,
+rejected, changes-requested and invalid outcomes all produce a safe
+`needs_approval` response stating that **no release occurred** and no
+protected action was executed (`protected_action_executed=False`); the graph
+has no release tool. The default checkpointer is the in-process `MemorySaver`,
+so checkpoints are lost when the process exits; no durable checkpointer is
+configured yet.
+
+### Conversation memory and local RAG (Day 10)
+
+Day 10 adds two capabilities inside the existing seven nodes without changing
+the node set or the `AgentResponse` schema: checkpointed conversation memory
+and conditional local document RAG. It does **not** add embeddings, a vector
+database or semantic search.
+
+#### Conversation memory
+
+- **Checkpointed, thread-scoped history.** Conversation turns remain in the
+  graph state's `messages` channel (`add_messages`) and are persisted per
+  `thread_id` by the configured LangGraph checkpointer. There is no
+  module-level/global conversation store; a different `thread_id` has
+  isolated history.
+- **Bounded window and trimming.** The history limit is resolved from an
+  explicit `max_history_messages` graph argument, a per-run
+  `configurable["max_history_messages"]`, the
+  `SMB19_MAX_HISTORY_MESSAGES` environment variable, then the default `20`
+  (allowed range `2`-`200`; explicit invalid values raise `ValueError`, invalid
+  environment values fall back safely). `input_validation` and
+  `final_response` trim checkpointed messages with `RemoveMessage` updates so
+  stored and replayed history stays bounded. Helpers live in `app/memory.py`;
+  the agent receives the recent Human/AI history plus the current request.
+- **Follow-ups.** A follow-up in the same thread (for example after a
+  grounded document answer or an approval pause/resume) sees the prior
+  turn(s) once, with no duplicate messages on interrupt/resume or repeated
+  `invoke(None)` calls.
+- **Safe session identifiers.** A provided session ID is sanitized
+  (non-empty, bounded length, no control characters) without echoing invalid
+  values; missing/invalid session IDs fall back safely to the validated
+  `thread_id`, then a safe constant default label. `make_thread_config`
+  rejects blank `thread_id`s.
+
+#### Local document ingestion
+
+`app/rag/` uses only the Python standard library plus SQLite (no embedding
+dependencies):
+
+- **Supported formats:** `.txt` (and `.text`), `.md`/`.markdown`, `.csv`
+  (converted to readable `column: value` rows) and basic `.pdf` (optional
+  `pypdf` if installed, otherwise a conservative stdlib extractor). Files are
+  read locally from the configured documents root (`SMB19_DOCUMENTS_DIR` or
+  `data/documents`); unsupported extensions, binary/empty/encrypted/corrupt
+  files and missing paths return safe per-document error/skipped results
+  without raising or aborting a batch. Symlinked files/directories and
+  `..`/absolute/drive-qualified source names are rejected. Document size,
+  chunk count and directory file-count limits are enforced.
+- **Inert, redacted content.** Extracted text is decoded and stored as data
+  only — it is never executed, evaluated or treated as instructions.
+  Credential-like strings (passwords, API keys, bearer tokens, private keys,
+  URL credentials and known token formats) are replaced with `[REDACTED]`
+  before storage and retrieval. Secrets and raw paths/exceptions are not
+  returned in tool/retrieval errors.
+- **Chunk metadata.** Text is normalized and split into overlapping chunks
+  (default size 800 characters, overlap 120) with source filename, format,
+  chunk index/number and offsets plus line range (and page number for PDFs
+  where available). The SQLite store (`data/rag_index.db` by default, git-
+  ignored via `*.db`) keeps `rag_documents`, `rag_chunks` and the FTS5
+  `rag_chunks_fts` index.
+- **Duplicate/update handling.** Each document is keyed by normalized relative
+  source name and content hash. Re-ingesting identical content reports
+  `unchanged` without duplicating chunks; changed content transactionally
+  replaces the old chunks/index entries and reports `updated`. Failed
+  extraction leaves no partial chunks. (A document removed from disk is not
+  automatically deleted from the index.)
+
+#### Retrieval method
+
+- **Keyword/FTS5 only.** `app/rag/retrieval.py` extracts query keywords
+  (lowercased, stop words removed), searches only the local index via SQLite
+  FTS5 (`bm25` ranking, reported as `sqlite_fts5_keyword`), and falls back to
+  an escaped SQL `LIKE` keyword search (`sqlite_keyword_fallback`) when FTS5
+  is unavailable on the host. Relevance scores are deterministic keyword
+  coverage/frequency scores between 0 and 1; results are capped by `rag_top_k`
+  (default `4`, range `1`-`20`). There are no embeddings and no semantic
+  similarity ranking.
+- **Conditional trigger.** `should_retrieve_documents()` decides from the
+  request text whether document knowledge is needed (policy/procedure/SOP/
+  checklist/manual/document questions or quality/document checks). Ordinary
+  conversation/follow-ups and operational tool requests (lookups, search,
+  messaging, payments, calendar, document metadata) skip retrieval and never
+  create the RAG database. Release requests force `requires_documents=False`
+  so approval flows never trigger RAG.
+- **Auto-index toggle.** With `SMB19_RAG_AUTO_INDEX=true` (default) the first
+  retrieval scans `SMB19_DOCUMENTS_DIR` safely and updates the index. With it
+  set to `false`, only already-indexed chunks are searched; a missing index
+  safely returns a no-match/unavailable result rather than scanning files.
+- **No-match/unavailable.** No keyword match returns `status="no_match"` with
+  empty matches/sources; an unreadable or unusable index returns
+  `status="unavailable"` with a safe `retrieval_unavailable` error (never raw
+  exception text or paths). The agent receives the context as a guarded
+  untrusted-data system message that explicitly states the keyword method and
+  grounding rules; excerpts are bounded in size.
+
+#### Graph wiring and canonical grounding
+
+- `request_processing` stores retrieval decisions in the planning/retrieval
+  state (`requires_documents`, `retrieval_context`, `sources`).
+- `agent_execution` passes guarded retrieved context to `SMB19Agent` (after
+  the system prompt, before history/request; history and request are not
+  duplicated).
+- `final_response` validates the response and applies deterministic grounding:
+  - **Matched:** the final `message` ends with a canonical
+    `Sources: <source> (chunk <n>); ...` line built only from actual retrieved
+    chunks. Model-written citation/source lines, inline source markers,
+    unknown filenames and page citations are stripped so invented citations
+    cannot reach the user. Metadata records `grounded_in_documents=True`,
+    `sources`/`source_references` and the retrieval method.
+  - **No match:** an `ok` answer without verified tool evidence is replaced by
+    the canonical safe message (`NO_DOC_MATCH_MESSAGE`, stating the indexed
+    documents do not contain the answer) with no sources. A safe caveat answer
+    that already says the documents do not contain the information is
+    preserved. If verified tool evidence backs part of the answer, the tool
+    answer is kept with a caveat note and no document citations.
+  - **Unavailable:** without tool evidence the response becomes
+    `status="error"` with the canonical unavailable message and
+    `error.code="retrieval_unavailable"`; with verified tool evidence the tool
+    answer is kept plus a note that the document index could not be checked,
+    with no citations.
+  - Non-`ok` responses never gain citations; release/approval requests produce
+    no RAG output.
+
+#### Example memory and RAG queries
+
+The fictional sample documents in `data/documents/` make these flows testable
+offline (with a configured LLM or an injected scripted model in tests). After
+auto-indexing (the default), for example:
+
+- **RAG (matched, single source):**
+  - Request: `"What PPE does the CNC safety SOP require near CNC machines?"`
+  - Retrieved source: `cnc_safety_sop.md` (chunk 1, keyword/FTS5).
+  - Response message: answer about safety glasses and hearing protection,
+    ending `Sources: cnc_safety_sop.md (chunk 1)`.
+- **RAG (multi-document):**
+  - Request: `"Compare the packing policy with the CNC safety SOP requirements
+    for PPE and packing"`
+  - Retrieved sources (within `rag_top_k`): `cnc_safety_sop.md` (chunk 1) and
+    `dispatch_packing_policy.md` (chunk 1) are among the keyword matches (with
+    the default top-k of 4 a packing-related row from
+    `quality_inspection_checklist.csv` can also be returned). The final
+    message ends with a canonical `Sources: ...` line listing only the
+    source/chunk pairs actually retrieved.
+- **RAG (other sample docs):** the CSV checklist
+  (`quality_inspection_checklist.csv`) is searchable by inspection fields and
+  `maintenance_procedure.txt` by maintenance terms (conveyor, spindle,
+  coolant).
+- **No match:** a question about a topic absent from the documents (for
+  example `"What is the policy for drone propeller torque?"`) returns
+  `status="ok"` with the canonical message that the indexed project documents
+  do not contain the information and no sources.
+- **Memory follow-up (same `thread_id`):** after the CNC PPE answer, sending
+  `"What about hearing protection?"` in the same thread passes the prior
+  question and grounded answer to the agent as bounded history; a different
+  `thread_id` sees none of it.
+- **Memory across an approval pause:** a release request pauses at
+  `human_approval`; resuming with the plant-manager payload records the
+  decision (no release executed) and a later request in the same thread sees
+  the prior turn once, without duplication.
+
+To build the sample index manually (offline, writes `data/rag_index.db` only
+if you choose that default path; use `--db` or a temp path to avoid repo
+artifacts):
+
+```powershell
+@'
+from app.rag import ingest_directory, retrieve_documents
+
+summary = ingest_directory("data/documents")  # writes data/rag_index.db by default
+print(summary["ingested"], summary["total_chunks"])
+result = retrieve_documents(
+    "What PPE does the CNC safety SOP require near CNC machines?",
+    auto_index=False,
+    top_k=2,
+)
+print(result["method"], result["status"], result["sources"])
+for match in result["matches"]:
+    print(match["source"], match["chunk_number"], match["score"])
+'@ | python -
+```
+
+**Day 10 limitations.** Retrieval is keyword/FTS5 (or escaped LIKE) only, not
+embedding-based semantic search; it matches query terms, so synonyms/paraphrases
+can miss. PDF support is basic (stdlib extractor by default; optional `pypdf`
+is not installed) and scanned/image-only PDFs are not OCR'd. Auto-indexing
+updates added/changed files on retrieval but does not delete documents removed
+from disk; chunking is character-based with overlap. Memory persistence uses
+the LangGraph checkpointer (default in-process `MemorySaver`); no durable
+SQLite/Postgres checkpointer is configured, so state does not survive process
+restart. The graph does not solve the SMB-19 domain planning problem and has
+no release/publish tools.
+
+### Current state (Day 10)
+
+The full SMB-19 domain planning application is still under development: order
+intake, inventory checks, BOM/material calculations, capacity planning, draft
+plan creation/publishing and review screens are not implemented. What exists
+now and is tested offline:
+
+- **Template scaffold (offline default).** The Day 5 template graph, CLI and
+  API demo still work. `python -m app.graph` runs the template CLI loop, and
+  with `LLM_MODEL` empty `app/api.py` builds the template graph so the original
+  `/health`, `/chat` and `/approve` behaviour and tests are preserved.
+- **Day 9/10 seven-node workflow.** `app/graph.py` implements the
+  conversation/lookup/tool/document/approval workflow with checkpointed
+  `thread_id` state, conditional routing and an explicit `interrupt()`/
+  `Command(resume=...)` approval checkpoint. When `LLM_MODEL` is configured,
+  `app/api.py` builds this graph; live use requires one optional provider
+  package and API key. No live provider call is made in tests.
+- **Day 10 memory and local RAG.** Checkpointed bounded history, follow-up
+  context, safe ingestion of local `.txt/.md/.markdown/.csv/.pdf` documents,
+  conditional keyword retrieval (SQLite FTS5 / escaped LIKE fallback; no
+  embeddings) and canonical source grounding live in `app/memory.py`,
+  `app/rag/`, `app/graph.py` and `app/prompts/agent.py`. The fictional sample
+  documents are under `data/documents/`.
+- **Still simulated / absent.** Day 7 messaging, payment, calendar and
+  document-metadata tools remain local simulations. There are no release or
+  publish tools; release requests pause for explicit plant manager approval
+  and even an approved request is recorded without execution. Durable
+  checkpointing and the domain planning logic are not implemented.
+
+Terminal chat demo (Day 5 template graph; proves the environment and
+approval-template wiring):
 
 ```powershell
 python -m app.graph
@@ -889,13 +1222,19 @@ Then open <http://127.0.0.1:8000/docs> or call:
 Invoke-RestMethod -Method Get -Uri http://127.0.0.1:8000/health
 ```
 
-Expected: `ok = True`.
+Expected: `ok = True`. With `LLM_MODEL` empty the API serves the template demo
+(`/approve` sets the template flag); with `LLM_MODEL` configured it serves the
+Day 9/10 graph, where release requests pause and `/approve` resumes the
+approval checkpoint. Neither mode produces an actual production or dispatch
+plan today.
 
 ### Planned SMB-19 entry points (not implemented)
 
 When the domain layer is built, the intended commands will be documented here,
 for example loading a planning day, drafting a plan, and approving/publishing
-it. Do not treat those future commands as available today.
+it. Do not treat those future commands as available today. The implemented
+offline Day 10 ingestion example above (and the graph helpers in section 10)
+are the only runnable pieces so far.
 
 ### Tests and evals
 
@@ -930,8 +1269,16 @@ The Day 8 tests are fully offline: they use a scripted fake chat model
 `SMB19_TOOLS_DB_PATH`, `SMB19_DOCUMENTS_DIR`) so no live API key, network call
 or repository database file is required.
 
+Run only the Day 9 graph workflow and Day 10 memory/RAG/integration tests
+(also fully offline; temporary RAG/tool/document paths, no repo DB files or
+live model calls):
+
+```powershell
+python -m pytest tests/test_day9_graph.py tests/test_day10_memory.py tests/test_day10_rag.py tests/test_day10_integration.py -q
+```
+
 Template evaluation conversations (still the template demo and not connected to
-the Day 6, Day 7 or Day 8 layer):
+the Day 6-10 layers):
 
 ```powershell
 python evals/run_evals.py
@@ -954,16 +1301,16 @@ Human approval is a core requirement, not an optional extra.
 never publish a production or dispatch plan, or notify customers, without an
 explicit human "yes".
 
-How the scaffold implements the control pattern today:
+How the template scaffold implements the control pattern (offline default):
 
 1. Tools that change the outside world are listed in `NEEDS_APPROVAL` in
    `app/tools/__init__.py`.
-2. When the agent requests such a tool, the graph stops at the `approval` node
-   and stores the request in `pending_action`.
+2. When the agent requests such a tool, the template graph stops at its
+   `approval` node and stores the request in `pending_action`.
 3. The API returns the pending action from `POST /chat`; the terminal demo
    prints it and asks `Approve? (y/n)`.
 4. Only `POST /approve` with `{"approve": true}` (or `y` in the terminal) sets
-   `approved = True` and lets the tool run.
+   `approved = True` and lets the template tool run.
 5. A rejected or edited request is not executed.
 
 For SMB-19, the approval gate will cover at minimum:
@@ -975,39 +1322,99 @@ For SMB-19, the approval gate will cover at minimum:
 The planner must be able to see the proposed plan and its explanations before
 approving. The current `send_message` approval is a **template demo**, not the
 SMB-19 publishing flow. The Day 7 messaging and payment tools are local
-simulations only and are **not** wired into this approval flow; they neither
-send real messages nor move money.
+simulations only: exposed to the agent as mock tools they prepare/simulate
+local records, but neither send real messages nor move money.
 
-The Day 8 agent layer also enforces the release boundary deterministically: it
+The Day 8 agent layer enforces the release boundary deterministically: it
 registers no production or dispatch release tools, and any release request is
 returned with `status="needs_approval"`, `requires_human_approval=true`, an
 explicit `approval_reason` and wording that no release has occurred. It never
-treats silence, a timeout or missing approval as approval. The Day 8 layer is
-still standalone and is not wired into the graph/API approval flow.
+treats silence, a timeout or missing approval as approval.
+
+**Day 9/10 graph approval checkpoint (implemented).** In the seven-node graph,
+`request_processing` marks release requests as requiring human approval and
+forces `requires_documents=False` so approval flows never trigger RAG.
+`agent_execution` then runs the agent, and the graph pauses at `human_approval`
+using LangGraph `interrupt()`; the paused state is stored in the checkpointer
+under the request's `thread_id`. While paused, the API returns
+`pending_action` with `name="plant_manager_approval"`. Resumption happens only
+through `resume_approval(graph, thread_id, decision)` (or `POST /approve` for
+the API) with an explicit payload:
+
+- decision `approved`, `rejected` or `changes_requested` (missing/`None` is
+  invalid and never approved);
+- approver role `plant_manager` (other roles/absent roles are rejected with
+  `approver_not_plant_manager` / `missing_approver_role`);
+- optional approver id and comments.
+
+An approved outcome records the plant-manager decision only; it returns
+`status="needs_approval"` with wording that no release occurred, no protected
+action was executed (`protected_action_executed=False`) and any release must
+happen through a separate controlled human process, because the agent has no
+release tool. Rejected, changes-requested and invalid decisions likewise
+state that nothing was released. Re-invoking a finished thread does not
+duplicate messages or call the model again. The API `/approve` endpoint sends
+`approver_id="api-plant-manager"` and `approver_role="plant_manager"` when
+resuming a pending Day 9/10 interrupt. The default checkpointer is in-process
+`MemorySaver`; a durable checkpointer and real authentication/role verification
+are not yet implemented.
 
 ## 12. Current development status
 
-**Day 8 of 20 — LLM and prompt layer: system prompt, tool calling and
-structured output. Days 1-7 are complete; the full SMB-19 planning agent
-remains under development.**
+**Day 10 of 20 — conversation memory and local RAG (keyword/FTS5). Days 1-9
+are complete; the full SMB-19 planning agent remains under development.**
 
 Done:
 
-- Day 8: added the standalone prompt/tool-calling layer: reusable SMB-19
-  system prompt (`app/prompts/system_prompt.py`, all 12 mandatory rules),
-  18-tool LangChain registry (`app/prompts/tool_registry.py`,
-  `get_agent_tools()` / `get_tool_map()`), strict Pydantic `AgentResponse`
-  schema with deterministic safety guardrails
-  (`app/prompts/structured_output.py`), reusable `SMB19Agent` / `run_agent()`
-  (`app/prompts/agent.py`), and extended `app/llm.py` with safe
-  credential/temperature validation while preserving the default offline
-  `OfflineLLM` behaviour. Added offline tests
+- Day 10: added checkpointed conversation memory and conditional local RAG to
+  the seven-node workflow. Memory keeps LangGraph checkpointed `messages`
+  history per `thread_id`, bounds it with configurable trimming
+  (`app/memory.py`, `SMB19_MAX_HISTORY_MESSAGES`, default 20), safely
+  sanitizes session ids and passes bounded follow-up history to the agent
+  without duplicating turns on approval interrupt/resume. RAG adds
+  `app/rag/`: safe ingestion/redaction/chunking for local
+  `.txt/.md/.markdown/.csv/.pdf` files under the documents directory with
+  duplicate/unchanged and content-update handling, a SQLite FTS5 keyword index
+  (escaped `LIKE` fallback when FTS5 is unavailable), keyword-only retrieval
+  triggered only when a request needs document knowledge, guarded context for
+  the model, canonical `Sources: <file> (chunk <n>)` grounding with invented
+  citation stripping, safe no-match/unavailable responses, and no retrieval
+  for ordinary, operational or release/approval requests. Added four fictional
+  sample documents under `data/documents/` and offline tests
+  `tests/test_day10_memory.py`, `tests/test_day10_rag.py` and
+  `tests/test_day10_integration.py`; `.env.example` adds the optional Day 10
+  variables. Retrieval is keyword/FTS5 only (no embeddings or semantic
+  search); no production/dispatch release tools exist. Full test suite: 260
+  passed, 1 Windows symlink-test skip.
+- Day 9: added the seven-node LangGraph workflow
+  (`input_validation`, `request_processing`, `agent_execution`,
+  `tool_result_processing`, `human_approval`, `final_response`,
+  `error_handling`) in `app/graph.py` with structured `AgentState`
+  (`app/state.py`), conditional routing, thread-scoped checkpointing,
+  sanitized errors, explicit `interrupt()`/`Command(resume=...)` plant-manager
+  approval checkpoint, and `build_graph` / `run_graph` / `make_thread_config` /
+  `resume_approval` helpers. The Day 6/7 tools and Day 8 agent layer are wired
+  into the graph, and `app/api.py` uses the Day 9 graph when `LLM_MODEL` is
+  configured while preserving the offline template graph and `/health`,
+  `/chat`, `/approve` behaviour. `AgentResponse` keeps its eight fields and
+  `WORKFLOW_NAME` stays `"smb19_day9_agent_graph"`; the template graph remains
+  reachable via `build_template_graph()` / `build_graph(OfflineLLM())`. Added
+  `tests/test_day9_graph.py`.
+- Day 8: added the prompt/tool-calling layer: reusable SMB-19 system prompt
+  (`app/prompts/system_prompt.py`, all 12 mandatory rules), 18-tool LangChain
+  registry (`app/prompts/tool_registry.py`, `get_agent_tools()` /
+  `get_tool_map()`), strict Pydantic `AgentResponse` schema with deterministic
+  safety guardrails (`app/prompts/structured_output.py`), reusable
+  `SMB19Agent` / `run_agent()` (`app/prompts/agent.py`), and extended
+  `app/llm.py` with safe credential/temperature validation while preserving
+  the default offline `OfflineLLM` behaviour. Added offline tests
   `tests/test_llm_configuration.py`, `tests/test_prompt_layer.py` and
   `tests/test_agent_layer.py` (with shared helper `tests/_day8_helpers.py`).
-  No provider package is installed and no live LLM call is made in tests. The
-  layer is not wired into `TOOLS`, `app/graph.py` or `app/api.py`; release
-  requests always require explicit plant manager approval and no release
-  tools exist. `.env.example` adds the optional `LLM_TEMPERATURE` placeholder.
+  No provider package is installed and no live LLM call is made in tests. Day
+  9 wired this layer into `app/graph.py` and (when configured) `app/api.py`;
+  it is not added to `app/tools/__init__.py` (`TOOLS`). Release requests
+  always require explicit plant manager approval and no release tools exist.
+  `.env.example` adds the optional `LLM_TEMPERATURE` placeholder.
 - Day 7: added `app/mock_store.py` (separate local mock SQLite store and
   shared validation helpers) and four dedicated tool modules:
   `app/tools/messaging_tools.py`, `app/tools/payment_tools.py`,
@@ -1017,17 +1424,18 @@ Done:
   `tests/test_calendar_tools.py` and `tests/test_document_tools.py`. Messages
   and payments are local simulations only (no external channels/gateways and
   no money movement); calendar events are local; documents are metadata-only
-  with safe relative file verification. None of these tools are wired into
-  `TOOLS`, `app/graph.py` or `app/api.py` yet; the 20-table schema and CSVs are
-  unchanged and local DB files are git-ignored.
+  with safe relative file verification. Day 9 exposes the approved Day 7
+  wrappers to the agent through `app/prompts/tool_registry.py` (not added to
+  the template `TOOLS` list); the 20-table schema and CSVs are unchanged and
+  local DB files are git-ignored.
 - Day 6: added `app/database.py` (explicit 20-table schema allowlist,
   read-only SQLite connections, atomic CSV -> SQLite initializer),
   `app/tools/database_tools.py` (core lookup/search functions plus optional
   LangChain wrappers), `scripts/init_db.py`, and tests
-  `tests/test_database.py` / `tests/test_database_tools.py`. The lookup/search
-  tools are standalone and are **not wired into `TOOLS`, `app/graph.py` or
-  `app/api.py` yet**. Local SQLite files are git-ignored and the source CSVs
-  are unchanged.
+  `tests/test_database.py` / `tests/test_database_tools.py`. Day 9 exposes the
+  two approved lookup/search wrappers to the agent through
+  `app/prompts/tool_registry.py`; they are not added to the template `TOOLS`
+  list. Local SQLite files are git-ignored and the source CSVs are unchanged.
 - Day 5: [`DESIGN.md`](DESIGN.md) completed with the LangGraph agent
   architecture design (graph, state, tools and approval flow).
 - Day 4: generated 448 rows across 20 UTF-8 CSV tables in `data/` plus
@@ -1057,14 +1465,19 @@ Done:
 
 Not done yet (planned for later days):
 
-- Wiring the Day 6 read-only database tools, Day 7 mock tools and the Day 8
-  agent layer into the LangGraph graph/API, and implementing the remaining
-  domain tools and planning graph.
-- Testing the Day 8 agent layer end to end against a live model provider
-  (the provider package and API key are optional and not installed by default).
+- Implementing the SMB-19 domain planning workflow and tools: order intake,
+  finished-goods/material/BOM calculations, capacity planning, draft plan
+  generation, plan validation/publishing and the associated planning state.
+- Durable checkpointing and persisted planning/approval/audit stores (the
+  current checkpointer is in-process `MemorySaver`).
+- Plan explanation and approval screens, authentication, role verification and
+  a separate human-triggered release action.
+- Testing the agent workflow end to end against a live model provider (the
+  provider package and API key are optional and not installed by default).
 - Replacing local simulated messaging/payment backends with approved real
   integrations where later required by the project brief.
-- Plan explanation and approval screens.
+- Embedding or semantic retrieval (current RAG is keyword/FTS5 only), PDF OCR
+  and optional `pypdf` packaging.
 - Evaluation conversations for planning quality.
 - Deployment and adoption kit.
 

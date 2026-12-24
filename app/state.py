@@ -1,18 +1,21 @@
-"""Shared LangGraph state for the SMB-19 workflow (Day 9).
+"""Shared LangGraph state for the SMB-19 workflow (Days 9-10).
 
-The Day 9 state is typed around one user request inside a conversation/thread.
+The state is typed around one user request inside a conversation/thread.
 It stores:
 - the normalized user request and session identifier;
-- conversation history through the ``messages`` reducer;
+- conversation history through the ``messages`` reducer (bounded via trimming);
+- memory metadata (history limit/usage) for the current request;
 - the current intent and execution lifecycle status;
 - compact tool-call summaries and verified tool-result evidence;
-- planning context derived during request intake;
+- planning context derived during request intake (including conditional
+  document-retrieval decisions);
+- conditional local RAG retrieval context and canonical source references;
 - explicit human-approval requirement, reason, status and feedback;
 - safe error information (never raw exceptions or secrets);
 - the validated final structured response and execution metadata.
 
 The legacy ``TemplateAgentState`` is kept only for the Day 5 template graph
-used by the original scaffold API/tests; the Day 9 workflow does not use the
+used by the original scaffold API/tests; the Day 9/10 workflow does not use the
 old boolean ``approved`` flag or the generic ``pending_action`` field.
 """
 from __future__ import annotations
@@ -55,8 +58,12 @@ class AgentState(TypedDict, total=False):
     user_request: str
     session_id: str
 
-    # Conversation history. add_messages appends instead of replacing.
+    # Conversation history. add_messages appends instead of replacing; the
+    # graph trims old messages with RemoveMessage updates to keep it bounded.
     messages: Annotated[list[BaseMessage], add_messages]
+
+    # Day 10 memory metadata for the current request (limit/history usage)
+    memory_context: dict[str, Any]
 
     # Current workflow classification and lifecycle state
     intent: AgentIntent | None
@@ -66,8 +73,13 @@ class AgentState(TypedDict, total=False):
     tool_calls: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
 
-    # Request-intake context (release scope, tool requirement, supported scope)
+    # Request-intake context (release scope, tool requirement, supported scope,
+    # conditional document-retrieval decision and summary)
     planning_context: dict[str, Any]
+
+    # Day 10 conditional local RAG retrieval details and canonical sources
+    retrieval_context: dict[str, Any]
+    sources: list[dict[str, Any]]
 
     # Human approval requirement, status and decision feedback
     requires_human_approval: bool
