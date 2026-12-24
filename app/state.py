@@ -1,4 +1,4 @@
-"""Shared LangGraph state for the SMB-19 workflow (Days 9-10).
+"""Shared LangGraph state for the SMB-19 workflow (Days 9-11).
 
 The state is typed around one user request inside a conversation/thread.
 It stores:
@@ -11,12 +11,14 @@ It stores:
   document-retrieval decisions);
 - conditional local RAG retrieval context and canonical source references;
 - explicit human-approval requirement, reason, status and feedback;
+- Day 11 pending simulated operation (messaging send / payment create or
+  update) awaiting approval and the verified outcome of any executed operation;
 - safe error information (never raw exceptions or secrets);
 - the validated final structured response and execution metadata.
 
 The legacy ``TemplateAgentState`` is kept only for the Day 5 template graph
-used by the original scaffold API/tests; the Day 9/10 workflow does not use the
-old boolean ``approved`` flag or the generic ``pending_action`` field.
+used by the original scaffold API/tests; the Day 9/10/11 workflow does not use
+the old boolean ``approved`` flag or the generic ``pending_action`` field.
 """
 from __future__ import annotations
 
@@ -86,6 +88,11 @@ class AgentState(TypedDict, total=False):
     approval_reason: str | None
     approval_status: ApprovalStatus
     approval_feedback: dict[str, Any] | None
+
+    # Day 11 exact pending simulated operation awaiting explicit approval
+    pending_operation: dict[str, Any] | None
+    # Day 11 verified outcome of the pending operation after a human decision
+    operation_execution: dict[str, Any] | None
 
     # Safe error information (code, message, stage) or None
     error: dict[str, Any] | None

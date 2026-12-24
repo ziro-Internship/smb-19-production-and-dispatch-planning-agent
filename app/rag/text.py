@@ -200,7 +200,7 @@ def _pdf_literal_strings(data: bytes) -> list[str]:
 
 
 def _extract_pdf_with_pypdf(raw: bytes) -> list[str] | None:
-    """Use pypdf when it is installed; return None when unavailable."""
+    """Use pypdf when installed; return None when unavailable or unparseable."""
     try:
         from pypdf import PdfReader  # type: ignore[import-not-found]
     except Exception:
@@ -223,9 +223,8 @@ def _extract_pdf_with_pypdf(raw: bytes) -> list[str] | None:
     except DocumentExtractionError:
         raise
     except Exception:
-        raise DocumentExtractionError(
-            "invalid_pdf", "The PDF document could not be read safely."
-        ) from None
+        # Let extract_pdf_text() try the guarded local fallback instead.
+        return None
 
 
 def _extract_pdf_fallback(raw: bytes) -> list[str]:

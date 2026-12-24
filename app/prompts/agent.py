@@ -14,11 +14,18 @@ Failure handling is deliberately defensive:
   or a safe error response;
 - model-supplied tool claims are always overwritten by real tool evidence and
   release requests always require explicit plant manager approval.
+
+Day 11 adds an optional per-invocation ``tool_policy`` hook. Before any tool is
+executed, the policy may return ``None`` (allow), a :class:`ToolPolicyDeferral`
+(pause for explicit human approval without executing the tool) or a
+:class:`ToolPolicyRejection` (block the tool safely). Unknown tool arguments are
+rejected before the policy or tool runs.
 """
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -51,6 +58,69 @@ STRUCTURED_FINALIZE_PROMPT = (
     "verified tool results in this conversation, keep all required fields, and "
     "do not claim any unverified operation succeeded."
 )
+
+
+@dataclass(frozen=True)
+class ToolPolicyDeferral:
+    """Pause before a tool executes and require explicit human approval.
+
+    The policy hook returns this object instead of allowing a sensitive tool
+    call to run. The agent stops immediately and returns a validated
+    ``needs_approval`` response; the tool itself is never executed.
+    """
+
+    message: str
+    approval_reason: str
+    intent: str | None = None
+    next_action: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.message, str) or not self.message.strip():
+            raise ValueError("ToolPolicyDeferral.message must be a non-empty string.")
+        if not isinstance(self.approval_reason, str) or not self.approval_reason.strip():
+            raise ValueError(
+                "ToolPolicyDeferral.approval_reason must be a non-empty string."
+            )
+        if self.intent is not None and not isinstance(self.intent, str):
+            raise ValueError("ToolPolicyDeferral.intent must be a string or None.")
+        if self.next_action is not None and not isinstance(self.next_action, str):
+            raise ValueError("ToolPolicyDeferral.next_action must be a string or None.")
+
+
+@dataclass(frozen=True)
+class ToolPolicyRejection:
+    """Block a tool call safely without executing it."""
+
+    code: str
+    message: str
+    status: str = "error"
+    next_action: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, str) or not self.code.strip():
+            raise ValueError("ToolPolicyRejection.code must be a non-empty string.")
+        if not isinstance(self.message, str) or not self.message.strip():
+            raise ValueError("ToolPolicyRejection.message must be a non-empty string.")
+        if not isinstance(self.status, str) or not self.status.strip():
+            raise ValueError("ToolPolicyRejection.status must be a non-empty string.")
+        if self.next_action is not None and not isinstance(self.next_action, str):
+            raise ValueError("ToolPolicyRejection.next_action must be a string or None.")
+
+
+class _ToolPolicyStop(Exception):
+    """Internal control-flow signal used to stop the agent tool loop safely."""
+
+    def __init__(
+        self,
+        *,
+        deferral: ToolPolicyDeferral | None = None,
+        rejection: ToolPolicyRejection | None = None,
+        record: ToolResultRecord | None = None,
+    ) -> None:
+        super().__init__("tool policy stop")
+        self.deferral = deferral
+        self.rejection = rejection
+        self.record = record
 
 
 def _content_to_text(content: Any) -> str:
@@ -421,7 +491,11 @@ class SMB19Agent:
         return call_id, record
 
     def _execute_tool_call(
-        self, call: Mapping[str, Any], call_number: int
+        self,
+        call: Mapping[str, Any],
+        call_number: int,
+        *,
+        tool_policy: Any = None,
     ) -> tuple[str, ToolResultRecord]:
         raw_id = call.get("id")
         call_id = (
@@ -458,6 +532,51 @@ class SMB19Agent:
                 "The tool call arguments must be a mapping of argument names to values.",
             )
 
+        # Reject unsupported argument names deterministically for every tool
+        # before any approval policy or tool execution runs.
+        allowed_args = getattr(tool, "args", None)
+        if isinstance(allowed_args, Mapping):
+            unknown_keys = [key for key in args if key not in allowed_args]
+            if unknown_keys:
+                return call_id, _failed_tool_record(
+                    name,
+                    "invalid_tool_arguments",
+                    "The tool call included unsupported arguments.",
+                )
+
+        # Per-invocation approval/safety policy runs before the tool executes.
+        # It never executes a tool itself; deferral/rejection stops the loop.
+        if tool_policy is not None:
+            try:
+                decision = tool_policy(name, dict(args))
+            except Exception:
+                decision = ToolPolicyRejection(
+                    "tool_policy_error",
+                    "The operation could not be checked against the approval policy safely.",
+                    next_action="Review the request and retry with a supported operation.",
+                )
+            if isinstance(decision, ToolPolicyDeferral):
+                raise _ToolPolicyStop(deferral=decision)
+            if isinstance(decision, ToolPolicyRejection):
+                raise _ToolPolicyStop(
+                    rejection=decision,
+                    record=_failed_tool_record(
+                        name, decision.code, decision.message
+                    ),
+                )
+            if decision is not None:
+                unexpected = ToolPolicyRejection(
+                    "tool_policy_error",
+                    "The operation was blocked because the tool policy returned an invalid decision.",
+                    next_action="Review the request and retry with a supported operation.",
+                )
+                raise _ToolPolicyStop(
+                    rejection=unexpected,
+                    record=_failed_tool_record(
+                        name, unexpected.code, unexpected.message
+                    ),
+                )
+
         tool_call = {
             "name": name,
             "args": dict(args),
@@ -486,6 +605,59 @@ class SMB19Agent:
                 "The tool could not be executed safely.",
             )
         return call_id, parse_tool_result(name, raw_output)
+
+    def _policy_deferral_response(
+        self,
+        request: str,
+        records: Sequence[ToolResultRecord],
+        deferral: ToolPolicyDeferral,
+    ) -> AgentResponse:
+        intent = (
+            deferral.intent
+            if isinstance(deferral.intent, str)
+            and deferral.intent in AGENT_INTENT_VALUES
+            else self._infer_intent(request, records)
+        )
+        candidate = AgentResponse(
+            status="needs_approval",
+            intent=intent,
+            message=deferral.message,
+            tool_used=[],
+            tool_result=[],
+            requires_human_approval=True,
+            approval_reason=deferral.approval_reason,
+            next_action=deferral.next_action,
+        )
+        return apply_response_guardrails(
+            candidate,
+            tool_records=list(records),
+            user_request=request,
+        )
+
+    def _policy_rejection_response(
+        self,
+        request: str,
+        records: Sequence[ToolResultRecord],
+        rejection: ToolPolicyRejection,
+        record: ToolResultRecord,
+    ) -> AgentResponse:
+        merged = [*records, record]
+        status = (
+            rejection.status
+            if rejection.status in ("error", "not_found")
+            else "error"
+        )
+        intent = (
+            record.tool_name if record.tool_name in AGENT_INTENT_VALUES else None
+        )
+        return self._safe_error_response(
+            request,
+            merged,
+            rejection.message,
+            status=status,
+            next_action=rejection.next_action,
+            intent=intent,
+        )
 
     def _finalize_response(
         self,
@@ -615,6 +787,7 @@ class SMB19Agent:
         *,
         history: Sequence[Any] | None = None,
         retrieved_context: Any = None,
+        tool_policy: Any = None,
     ) -> AgentResponse:
         if not isinstance(request, str) or not request.strip():
             return AgentResponse(
@@ -717,16 +890,36 @@ class SMB19Agent:
                 break
 
             rounds_used += 1
-            for call in tool_calls:
-                call_counter += 1
-                call_id, record = self._execute_tool_call(call, call_counter)
-                records.append(record)
-                messages.append(
-                    ToolMessage(
-                        content=json.dumps(tool_result_envelope(record), ensure_ascii=False),
-                        tool_call_id=call_id,
-                        name=record.tool_name[:120] or "tool",
+            try:
+                for call in tool_calls:
+                    call_counter += 1
+                    call_id, record = self._execute_tool_call(
+                        call, call_counter, tool_policy=tool_policy
                     )
+                    records.append(record)
+                    messages.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                tool_result_envelope(record), ensure_ascii=False
+                            ),
+                            tool_call_id=call_id,
+                            name=record.tool_name[:120] or "tool",
+                        )
+                    )
+            except _ToolPolicyStop as stop:
+                if stop.deferral is not None:
+                    return self._policy_deferral_response(
+                        request_text, records, stop.deferral
+                    )
+                if stop.rejection is not None and stop.record is not None:
+                    return self._policy_rejection_response(
+                        request_text, records, stop.rejection, stop.record
+                    )
+                return self._safe_error_response(
+                    request_text,
+                    records,
+                    "The operation was blocked by the approval policy and was not executed.",
+                    next_action="Review the request and retry with a supported operation.",
                 )
             for invalid_call in invalid_tool_calls:
                 call_counter += 1
@@ -771,6 +964,7 @@ class SMB19Agent:
         history: Sequence[Any] | None = None,
         retrieved_context: Any = None,
         conversation_history: Sequence[Any] | None = None,
+        tool_policy: Any = None,
     ) -> AgentResponse:
         """Process one user request and return a validated structured response.
 
@@ -778,14 +972,20 @@ class SMB19Agent:
         ``{"role", "content"}`` mappings); ``conversation_history`` is accepted
         as a readable alias. ``retrieved_context`` is optional Day 10 RAG
         context produced by :func:`app.rag.retrieval.retrieve_documents` (or a
-        list of chunk mappings). Both default to ``None`` so existing Day 8
-        callers remain unchanged.
+        list of chunk mappings). ``tool_policy`` is an optional Day 11
+        per-invocation callable ``(tool_name, args)`` returning ``None``, a
+        :class:`ToolPolicyDeferral` or a :class:`ToolPolicyRejection`. All
+        optional parameters default to ``None`` so existing Day 8/9/10 callers
+        remain unchanged.
         """
         if history is None:
             history = conversation_history
         try:
             return self._invoke(
-                request, history=history, retrieved_context=retrieved_context
+                request,
+                history=history,
+                retrieved_context=retrieved_context,
+                tool_policy=tool_policy,
             )
         except Exception:
             safe_request = request if isinstance(request, str) else ""
@@ -810,6 +1010,7 @@ def run_agent(
     temperature: float | int | None = None,
     history: Sequence[Any] | None = None,
     retrieved_context: Any = None,
+    tool_policy: Any = None,
 ) -> AgentResponse:
     """Convenience wrapper around :class:`SMB19Agent` for one request."""
     agent = SMB19Agent(
@@ -820,7 +1021,10 @@ def run_agent(
         temperature=temperature,
     )
     return agent.invoke(
-        request, history=history, retrieved_context=retrieved_context
+        request,
+        history=history,
+        retrieved_context=retrieved_context,
+        tool_policy=tool_policy,
     )
 
 
@@ -828,6 +1032,8 @@ __all__ = [
     "DEFAULT_MAX_TOOL_ROUNDS",
     "MAX_TOOL_ROUNDS_LIMIT",
     "STRUCTURED_FINALIZE_PROMPT",
+    "ToolPolicyDeferral",
+    "ToolPolicyRejection",
     "SMB19Agent",
     "run_agent",
 ]

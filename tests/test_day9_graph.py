@@ -648,7 +648,26 @@ def test_simulated_messaging_and_payment_are_clearly_labelled(temp_stores):
         ]
     )
     graph = build_graph(llm=payment_fake, checkpointer=MemorySaver())
-    out = run_graph("Create a simulated payment record", thread_id="sim-payment", graph=graph)
+    paused = run_graph(
+        "Create a simulated payment record", thread_id="sim-payment", graph=graph
+    )
+    paused_response = _assert_structured_contract(paused["final_response"])
+    assert paused.get("__interrupt__")
+    assert paused["approval_status"] == "pending"
+    assert paused_response.status == "needs_approval"
+    assert paused["pending_operation"]["tool_name"] == "create_simulated_payment"
+    assert paused["execution_metadata"]["operation_executed"] is False
+
+    out = resume_approval(
+        graph,
+        "sim-payment",
+        {
+            "decision": "approved",
+            "approver_id": "PM-9",
+            "approver_role": "plant_manager",
+            "operation_id": paused["pending_operation"]["operation_id"],
+        },
+    )
     response = _assert_structured_contract(out["final_response"])
     assert response.status == "ok"
     assert response.tool_used == ["create_simulated_payment"]

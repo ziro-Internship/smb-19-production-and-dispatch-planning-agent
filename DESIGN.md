@@ -3,8 +3,10 @@
 > **Day 5 deliverable — Ziro.digital 20-Day Agent Internship**
 >
 > **Status:** design for review. This document defines the intended LangGraph
-> architecture for SMB-19. It does **not** claim that the SMB-19 domain graph,
-> planning tools, approval workflow or audit store are implemented.
+> architecture for SMB-19. It does **not** claim that the full SMB-19 domain
+> planning graph, planning tools, plan-approval workflow or audit store are
+> implemented (see the Day 11 update below for the narrower core workflow and
+> guardrails that now exist).
 >
 > **What exists today:** the generic Ziro agent scaffold in `app/` (demo graph,
 > demo tools, `/health`, `/chat`, `/approve`), the Day 2 problem definition
@@ -12,6 +14,20 @@
 > ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), and the Day 4 synthetic dataset plus data
 > card ([`DATA_CARD.md`](DATA_CARD.md)). The template graph does not read the
 > SMB-19 CSV dataset and does not produce production or dispatch plans.
+>
+> **Implementation update (Day 11):** since the Day 5 design, Days 6-8 added
+> the local SQLite dataset/tool layers (lookup/search plus simulated messaging,
+> payment, calendar and document-metadata tools), the SMB-19 prompt/registry,
+> strict structured response schema and tool-calling agent. Days 9-11 added the
+> seven-node LangGraph workflow in `app/graph.py` with checkpointed state,
+> explicit `interrupt()`/`Command(resume=...)` plant-manager approval
+> checkpoints (now also gating simulated message sends and payment create/update
+> operations through operation-bound approvals), deterministic Python `Decimal`
+> calculation guardrails, input/security validation, fail-closed tool policies
+> and guarded local keyword RAG. The 16-stage SMB-19 domain planning workflow,
+> real authentication/role verification, durable approval/audit persistence and
+> release tooling remain **proposed/not implemented**; the design below keeps
+> that target separate from what is implemented today.
 
 **How to read this document**
 
@@ -84,15 +100,19 @@ workflow because it provides:
 - **checkpointing** of graph state against a `thread_id`, allowing a run to stop
   at a human approval checkpoint and resume later;
 - first-class **human-in-the-loop** support through `interrupt()` and
-  `Command(resume=...)` (proposed for SMB-19; **not used by the current
-  scaffold**); and
+  `Command(resume=...)` (used by the implemented Day 9-11 workflow for
+  plant-manager approval checkpoints); and
 - deterministic routing functions that can enforce retry limits and safe
   stopping.
 
-The repository already contains a generic LangGraph scaffold (`app/graph.py`)
-that demonstrates the control pattern with an `agent` node, a manual `approval`
-node and a `tools` node. That scaffold is **not** the SMB-19 graph. The SMB-19
-specialisation is proposed in Sections B–G.
+The repository contains a generic Day 5 template graph in `app/graph.py`
+(`agent`, manual `approval`, `tools` nodes) and the Day 9-11 seven-node SMB-19
+workflow (`input_validation`, `request_processing`, `agent_execution`,
+`tool_result_processing`, `human_approval`, `final_response`,
+`error_handling`). That workflow implements conversation, approved
+lookup/search and simulated tools, guarded local RAG, explicit operation-bound
+approvals and deterministic calculation/input guardrails; the full SMB-19
+domain planning specialisation remains proposed in Sections B-G.
 
 An LLM, if configured, is intended to help interpret a natural-language request
 and explain results in plain language. It must **not** calculate BOM or
@@ -190,20 +210,20 @@ The intended flow is:
 
 ### B.2 Components and implementation status
 
-*Status updated for Day 10; the "Proposed SMB-19 responsibility" column remains
+*Status updated for Day 11; the "Proposed SMB-19 responsibility" column remains
 the target design, not a claim of completed domain functionality.*
 
 | Component | Status | Current repository reality | Proposed SMB-19 responsibility |
 |---|---|---|---|
-| **User interface / API** | **Partially implemented (template + core workflow)** | FastAPI in `app/api.py` exposes `/health`, `/chat` and `/approve`. With `LLM_MODEL` empty it serves the template graph; when configured it serves the Day 9/10 seven-node graph and `/approve` resumes a pending plant-manager interrupt with `Command(resume=...)` under a fixed API identity. Still no authentication, role verification, planning/review endpoints or review screen. | Planning request intake, review-package endpoints/screen, explicit per-plan decisions, safe error responses, resume with validated human payload, and a separate human-triggered release action. |
-| **LangGraph orchestration** | **Core workflow implemented (Days 9-10); domain planning proposed** | `app/graph.py` builds a seven-node `StateGraph`: `input_validation -> request_processing -> agent_execution -> tool_result_processing -> human_approval -> final_response`, with `error_handling` for safe failure paths, thread-scoped checkpointing and `interrupt()`/`Command(resume=...)`. Day 10 adds conversation memory and conditional local keyword RAG inside these nodes. The legacy template graph remains via `build_template_graph()`. | The 16-stage SMB-19 domain `StateGraph` with planning-specific nodes, conditional edges, bounded retries and an `interrupt()`/`Command(resume=...)` approval node. |
-| **Shared agent state** | **Core state implemented (Day 9); domain state proposed** | `app/state.py` defines `AgentState` with request/session/scope, planning context, tool evidence, retrieval context/sources, memory metadata, explicit approval status/reason/feedback, sanitized errors, `final_response` and execution metadata. Template state is kept separately for scaffold compatibility. | `PlanningState` carrying read-only snapshots, material requirements, validation, warnings/errors, versioned plan drafts, approval package and audit references. |
+| **User interface / API** | **Partially implemented (template + core workflow)** | FastAPI in `app/api.py` exposes `/health`, `/chat` and `/approve`. With `LLM_MODEL` empty it serves the template graph; when configured it serves the Day 9-11 seven-node graph, validates thread ids/message bounds with Pydantic, resumes a pending interrupt with `Command(resume=...)` (including optional `operation_id`), and rejects `/approve` on the SMB-19 graph when no pending approval exists without invoking the workflow or writing state. Still no real authentication, server-side role verification, planning/review endpoints or review screen. | Planning request intake, review-package endpoints/screen, explicit per-plan decisions, safe error responses, resume with validated human payload, and a separate human-triggered release action. |
+| **LangGraph orchestration** | **Core workflow implemented (Days 9-11); domain planning proposed** | `app/graph.py` builds a seven-node `StateGraph`: `input_validation -> request_processing -> agent_execution -> tool_result_processing -> human_approval -> final_response`, with `error_handling` for safe failure paths, thread-scoped checkpointing and `interrupt()`/`Command(resume=...)`. Day 10 adds conversation memory and conditional local keyword RAG; Day 11 adds a per-request tool policy that pauses simulated message/payment tools for operation-bound approval, deterministic Decimal calculation short-circuiting, input/security validation and fail-closed tool/RAG guardrails inside these nodes. The legacy template graph remains via `build_template_graph()`. | The 16-stage SMB-19 domain `StateGraph` with planning-specific nodes, conditional edges, bounded retries and an `interrupt()`/`Command(resume=...)` approval node. |
+| **Shared agent state** | **Core state implemented (Days 9-11); domain state proposed** | `app/state.py` defines `AgentState` with request/session/scope, planning context, tool evidence, retrieval context/sources, memory metadata, explicit approval status/reason/feedback, Day 11 `pending_operation` and `operation_execution`, sanitized errors, `final_response` and execution metadata. Template state is kept separately for scaffold compatibility. | `PlanningState` carrying read-only snapshots, material requirements, validation, warnings/errors, versioned plan drafts, approval package and audit references. |
 | **Checkpointer / persistence** | **In-process only** | `build_graph()` defaults to in-memory `MemorySaver` keyed by `thread_id`; state (including paused approvals and conversation history) is lost when the process stops. No durable checkpointer, planning store or audit store is configured. | A durable checkpointer keyed by `thread_id` for approval checkpoints, plus persisted plan versions and approval rows. Durable storage is **not yet configured**. |
 | **Data access layer** | **Implemented for read-only lookup/search (Day 6); planning snapshots proposed** | `app/database.py` holds the explicit 20-table schema allowlist, read-only SQLite connections and atomic CSV -> SQLite initializer; `app/tools/database_tools.py` exposes lookup/search; `app/mock_store.py` holds the separate Day 7 local mock store. CSVs remain unchanged. | Typed read-only planning snapshot queries, deterministic validation and source timestamps over the planning store. |
-| **Business logic and validation tools** | **Tool layer implemented (Days 6-8); domain logic proposed** | `app/prompts/tool_registry.py` registers 18 approved wrappers for the agent: 2 database lookup/search plus Day 7 simulated messaging, payment, calendar and document-metadata tools (local simulations only). No SMB-19 domain calculation, draft, validation, audit or release tool exists. | Proposed domain tools in Section E: order/stock/BOM/capacity reads, calculations, draft creation, validation, approval recording and audit logging. |
-| **LLM layer** | **Implemented and wired (Days 8-9); live not exercised** | `app/llm.py` provides `OfflineLLM`/template fallback and optional `get_llm()`; `app/prompts/system_prompt.py` holds the SMB-19 system prompt; `SMB19Agent` (`app/prompts/agent.py`) is wired into `agent_execution` and accepts bounded history plus guarded retrieved context. All tests use offline fake models; no live provider package is installed. | Optional request interpretation and plain-language explanation only. No arithmetic, no source-data invention, no approval authority. |
-| **Human approval interface** | **Core checkpoint implemented (Day 9); review/roles proposed** | The Day 9/10 `human_approval` node interrupts on release requests; `resume_approval()` validates an explicit decision and plant-manager role and records feedback on the paused thread. No release tool exists and no release is executed. The API `/approve` endpoint resumes with a fixed approver identity; there is no authentication, version-specific review package, durable approval row or audit log. | Version-specific review package, explicit approve/reject/changes-requested actions, active-approver checks, interrupt/resume, append-only approval rows and feedback storage. |
-| **Final recommendation and audit logging** | **Structured response implemented; domain recommendation/audit proposed** | `app/prompts/structured_output.py` and the Day 8/9 graph produce the eight-field `AgentResponse` with deterministic guardrails, canonical RAG source citations and safe no-match/unavailable handling; the template graph still returns the last chat message. No SMB-19 plan recommendation builder or append-only audit log exists. | Structured final recommendation for the user and append-only audit events containing request, actor, plan version, validation outcome and decision metadata. |
+| **Business logic and validation tools** | **Tool layer implemented (Days 6-8); domain logic proposed** | `app/prompts/tool_registry.py` registers 18 approved wrappers for the agent: 2 database lookup/search plus Day 7 simulated messaging, payment, calendar and document-metadata tools (local simulations only). Day 11 adds deterministic Python `Decimal` calculation helpers/expression evaluation and input/tool-argument validation in `app/graph.py`, but no SMB-19 domain planning, draft, validation, audit or release tool exists. | Proposed domain tools in Section E: order/stock/BOM/capacity reads, calculations, draft creation, validation, approval recording and audit logging. |
+| **LLM layer** | **Implemented and wired (Days 8-11); live not exercised** | `app/llm.py` provides `OfflineLLM`/template fallback and optional `get_llm()`; `app/prompts/system_prompt.py` holds the SMB-19 system prompt; `SMB19Agent` (`app/prompts/agent.py`) is wired into `agent_execution`, accepts bounded history plus guarded retrieved context, and supports a per-request `tool_policy` hook that defers/block sensitive tools fail-closed. Verified calculations and some validation paths never invoke the model. All tests use offline fake models; no live provider package is installed. | Optional request interpretation and plain-language explanation only. No arithmetic, no source-data invention, no approval authority. |
+| **Human approval interface** | **Core checkpoint implemented (Days 9-11); review/roles proposed** | The Day 9-11 `human_approval` node interrupts for release requests and for sensitive simulated messaging/payment operations. `resume_approval()` validates an explicit decision and plant-manager role (documented aliases), binds approvals to the exact pending `operation_id` when supplied and records feedback; approved message/payment tools execute once with verified outcome evidence, while invalid/rejected/duplicate decisions never execute. Release requests still record a decision only and block sensitive tools; no release is executed. The API `/approve` sends a fixed payload identity; there is no real authentication, version-specific planning review package, durable approval row or audit log. | Version-specific review package, explicit approve/reject/changes-requested actions, active-approver checks, interrupt/resume, append-only approval rows and feedback storage. |
+| **Final recommendation and audit logging** | **Structured response implemented; domain recommendation/audit proposed** | `app/prompts/structured_output.py` and the Day 9-11 graph produce the eight-field `AgentResponse` with deterministic guardrails, canonical RAG source citations, safe no-match/unavailable handling, operation execution evidence and safe calculation/approval outcomes; the template graph still returns the last chat message. No SMB-19 plan recommendation builder or append-only audit log exists. | Structured final recommendation for the user and append-only audit events containing request, actor, plan version, validation outcome and decision metadata. |
 
 ### B.3 Component architecture diagram
 
@@ -220,14 +240,14 @@ flowchart LR
 
     subgraph CHANNEL["Channel and approval"]
         UI["Proposed SMB-19 planning and review API/UI<br/>request, review package, explicit decision"]:::proposed
-        APIEX["Existing template API<br/>/health, /chat, /approve<br/>(scaffold demo only)"]:::existing
+        APIEX["Existing FastAPI app<br/>/health, /chat, /approve<br/>(template offline; Day 9-11 graph when LLM_MODEL is set)"]:::existing
         HUMAN["Authorised human reviewer"]:::human
         RELEASE["Proposed human-triggered release action<br/>(outside the agent graph)"]:::human
     end
 
     subgraph ORCH["LangGraph orchestration"]
         GRAPH["Proposed SMB-19 StateGraph<br/>nodes and conditional edges"]:::proposed
-        STATE["Proposed PlanningState<br/>plus durable checkpointer<br/>(MemorySaver exists in scaffold)"]:::proposed
+        STATE["Proposed PlanningState<br/>plus durable checkpointer<br/>(AgentState + MemorySaver exist)"]:::proposed
         LLM["Existing LLM layer<br/>OfflineLLM fallback and optional get_llm()"]:::existing
     end
 
@@ -246,7 +266,7 @@ flowchart LR
     HUMAN -->|"planning request"| UI
     HUMAN -->|"explicit approve, reject or revise"| UI
     UI --> GRAPH
-    APIEX -.->|"template wiring only"| GRAPH
+    APIEX -.->|"wires graph (template or Day 9-11)"| GRAPH
     GRAPH <--> STATE
     GRAPH -->|"optional intent and explanation"| LLM
     GRAPH --> TOOLS
@@ -260,6 +280,15 @@ flowchart LR
     HUMAN -->|"separate explicit release step<br/>only for exact approved version"| RELEASE
     RELEASE -.->|"release metadata outside agent"| PLANSTORE
 ```
+
+The diagram shows the proposed target component boundaries. The Day 9-11
+workflow in `app/graph.py` is an existing seven-node `StateGraph` (conversation,
+approved lookup/search and mock-only simulated tools, guarded local RAG, an
+`interrupt()`/`resume` approval checkpoint for release requests and sensitive
+mock operations, deterministic `Decimal` calculations and input/security
+guardrails) with `AgentState` and in-process `MemorySaver`; it is the green
+existing counterpart of the amber proposed 16-stage domain-planning graph,
+`PlanningState`, planning store and audit log above.
 
 ### B.4 System boundaries and trust assumptions
 
@@ -289,7 +318,7 @@ flowchart LR
 
 ### C.1 Relationship to the existing scaffold state
 
-The existing `AgentState` in `app/state.py` is:
+The Day 5 scaffold state in `app/state.py` was:
 
 ```python
 class AgentState(TypedDict, total=False):
@@ -298,12 +327,50 @@ class AgentState(TypedDict, total=False):
     approved: bool
 ```
 
-It supports the template demo only. The proposed target state keeps
-`messages` for conversational compatibility but replaces the single boolean
-approval flag with explicit, version-aware approval fields and an approval
-record. The scaffold's `approved` flag and manual `update_state(...,
-{"approved": True}, as_node="agent")` pattern are **not** an acceptable domain
-approval mechanism.
+That shape now survives only as `TemplateAgentState`, used by the legacy
+template graph and its original API/tests. Its three fields are:
+
+- `messages` — append-reduced chat history;
+- `pending_action` — a generic template tool-call dictionary;
+- `approved` — a manual boolean set by the template approval path.
+
+These fields are **not** used by the Day 9-11 SMB-19 workflow and are not an
+acceptable SMB-19 approval mechanism: a boolean flag or generic tool-call
+dictionary cannot capture the exact pending operation, role-checked decision,
+rejection or execution outcome, and treating it as approval would bypass the
+human-approval checkpoint.
+
+**Current Day 9-11 `AgentState`.** The SMB-19 workflow's `AgentState` in
+`app/state.py` holds `user_request`, `session_id`, bounded `messages`,
+`memory_context`, `intent`, `execution_status`, `tool_calls`, `tool_results`,
+`planning_context`, `retrieval_context`, `sources`, `requires_human_approval`,
+`approval_reason`, `approval_status`, `approval_feedback`, the Day 11
+`pending_operation` and `operation_execution`, sanitized `error`,
+`final_response` and `execution_metadata`. It has **no** boolean `approved`
+flag or generic `pending_action`. The approval-related fields are:
+
+| Day 9-11 field | Meaning |
+|---|---|
+| `requires_human_approval` | Whether the current request must pause at the `human_approval` checkpoint (release requests and sensitive simulated messaging/payment operations). |
+| `approval_status` | One of `not_required`, `pending`, `approved`, `rejected`, `changes_requested` or `invalid`; set by the checkpoint/decision handling, never inferred from LLM text or a boolean state flag. |
+| `approval_feedback` | Structured decision or validation feedback (for example the explicit decision, validity/reason codes such as `operation_mismatch`, or approver details) for the current request. |
+| `pending_operation` | Canonical record of the single simulated messaging or payment operation awaiting approval — including `operation_id` (`op-<16 hex>`), `kind` (`messaging`/`payment`), `tool_name`, exact normalized `args`, summary, `status="pending"`, `executed=False` and `simulation="local_mock_only"` — or `None`. |
+| `operation_execution` | Verified outcome of the decided operation — decision, approver id/role, `executed`, `ok`, `outcome`, verified tool result/evidence and error — or `None`; populated only after a decision and never more than once. |
+
+Approval is not inferred from state alone. A sensitive simulated operation is
+stored as one canonical pending record, and execution requires an explicit
+role-checked, operation-bound resume payload; each run resets
+approval/pending/execution fields so caller-supplied forged state cannot carry
+approval forward. The proposed target state keeps `messages` for conversational
+compatibility but replaces the single boolean approval flag with explicit,
+version-aware approval fields and an approval record. The scaffold's `approved`
+flag and manual `update_state(..., {"approved": True}, as_node="agent")`
+pattern are **not** an acceptable domain approval mechanism.
+
+This state still lacks the domain fields proposed below (versioned plan drafts,
+snapshots, validation counts, append-only audit references) because the domain
+planning tools and store are not implemented. Approver role/id in the resume
+payload are asserted, not authenticated.
 
 | Scaffold field | Proposed treatment | Reason |
 |---|---|---|
@@ -833,8 +900,11 @@ extension beyond the Day 3 20-table model.
 ### G.5 How LangGraph interrupt/resume works conceptually
 
 The design uses LangGraph's `interrupt()` and `Command(resume=...)` primitives,
-which are available in the installed LangGraph version but are **not yet used
-in `app/graph.py`**. The concept is:
+which are available in the installed LangGraph version and are now used by the
+Day 9-11 workflow in `app/graph.py` for approval checkpoints. The snippet below
+remains the conceptual model for the future domain-planning package and
+`record_approval`; the plan-version planning store it references does not exist
+yet. The concept is:
 
 ```python
 # Conceptual design only — this is not current application code.
@@ -878,6 +948,17 @@ Because the current scaffold uses in-memory `MemorySaver`, a process restart
 would lose pending approvals. A durable checkpointer and durable planning store
 are required before any real approval use.
 
+**Implemented approval checkpoints (Days 9-11).** The seven-node graph uses
+`interrupt()` at `human_approval` for release requests and for sensitive
+simulated messaging/payment operations. `resume_approval(graph, thread_id,
+payload)` and `POST /approve` resume via `Command(resume=payload)`. Release
+requests record a plant-manager decision without executing anything (there is
+no release tool). Message/payment operations are deferred into a canonical
+`pending_operation`, remain unexecuted until a valid operation-bound decision
+arrives, and are then executed at most once; invalid, rejected, mismatched or
+duplicate resumes never execute. The default checkpointer remains in-process
+`MemorySaver`, and there is no durable approval row or audit log yet.
+
 ### G.6 Release boundary
 
 The human approval gate must occur **before any production or dispatch release
@@ -897,6 +978,97 @@ action outside the agent graph (proposed endpoint/UI action) that must:
   required, superseding the previous released version without altering it.
 
 No agent node or tool has permission to perform this release step.
+
+### G.7 Implemented Day 11 approval and guardrail controls
+
+The Day 11 controls live mainly in `app/graph.py`, with a per-invocation policy
+hook in `app/prompts/agent.py`, state fields in `app/state.py` and API
+validation in `app/api.py`. They preserve the seven node names,
+`WORKFLOW_NAME = "smb19_day9_agent_graph"`, the eight `AgentResponse` fields
+and Day 1-10 functionality.
+
+**Sensitive messaging/payment approval.** The policy classifies only
+`send_mock_message`, `create_simulated_payment` and
+`update_simulated_payment_status` as sensitive. Non-sensitive tools (record
+lookups/searches, `prepare_mock_message`, calendar and document metadata) stay
+allowed, so planning/drafting proceeds without an approval pause. Before a
+sensitive tool can run, the policy validates its arguments and records one
+pending operation with a content-derived `operation_id` (`op-` + 16 hex chars),
+`kind` (`messaging`/`payment`), `tool_name`, `intent`, exact normalized `args`,
+human-readable `summary`, `approval_reason`, `status="pending"`,
+`executed=False` and `simulation="local_mock_only"`. It returns a deferral to
+the agent loop, which stops without executing the tool; the graph stores the
+pending operation and interrupts at `human_approval` with a
+`plant_manager_approval` payload that embeds the full operation. While paused,
+`tool_calls`/`tool_results` remain empty and the local mock store is unchanged.
+A second sensitive call while one is pending is rejected
+(`pending_operation_exists`). Under a release-scoped request, sensitive calls
+are rejected (`restricted_operation`) and the release checkpoint is preserved.
+Malformed argument shapes/extra fields/unknown tools/invalid amounts, failure
+modes or payment statuses fail closed with structured failed tool evidence and
+never pause or execute.
+
+**Approval validation and execution.** `_normalize_approval_decision(payload,
+expected_operation_id=...)` requires an explicit decision
+(`approved`/`rejected`/`changes_requested`, with documented aliases) and a
+plant-manager role (`plant_manager`/`plantmanager` and normalized variants).
+Missing/blank/non-object payloads, unrecognized decisions, missing or
+non-plant-manager roles and an `operation_id` that does not exactly match the
+pending operation produce `invalid` / `invalid_approval`; the pending operation
+is cleared without execution. `rejected` and `changes_requested` record the
+decision with `executed=False` and an error outcome (`approval_rejected` /
+`changes_requested`). `approved` executes the recorded tool with the recorded
+arguments exactly once through the tool map and verifies the returned envelope
+and simulated markers; unexpected/malformed outputs, missing tools, simulated
+delivery failure, missing IDs, duplicate payment references and invalid
+transitions yield honest failure/not-found outcomes with no success claim and
+no automatic retry. `operation_execution` records the decision, approver
+id/role, `executed`, `ok`, `outcome`, tool evidence and error. Repeating a
+resume on a completed thread does not execute or duplicate anything. Direct
+`human_approval` with no pending operation returns `no_pending_approval`; a
+malformed pending record returns `invalid_pending_operation`.
+
+**Deterministic calculations.** Financial/arithmetic results are computed with
+Python `decimal.Decimal`, never by the LLM. Exported helpers
+(`validate_decimal_number`, `validate_minor_amount`, `format_decimal`,
+`format_minor_amount`, `calculate_line_total`, `calculate_financial_total`,
+`evaluate_arithmetic_expression`, `extract_calculation_request`,
+`CalculationError`, `CURRENCY_MINOR_UNITS`, `MAX_CALCULATION_ITEMS=50`,
+`MAX_EXPRESSION_LENGTH=500`) validate finite numeric inputs (rejecting booleans,
+malformed text where numbers are required, NaN/Infinity, out-of-range exponents
+and disallowed negative/zero values), enforce minor-unit/currency rules and cap
+items/expressions. Expressions are parsed by a small safe evaluator restricted
+to numbers, whitespace and `+ - * / ( )` with bounded length/depth and exact
+Decimal division-by-zero checks (no `eval`). Strong-cue calculation requests
+are answered in `request_processing` and short-circuit the LLM
+(`agent_invoked=False`); unsupported/unparseable calculation requests fail
+closed with `calculation_unavailable` and a statement that no amount/total or
+price was estimated by the model.
+
+**Input and security guardrails.** `input_validation` rejects empty/whitespace,
+non-string, over-4000-character and control-character requests, and requests
+without alphanumeric content; it resolves a safe session id (session id, then
+thread id, then `"default"`) and resets approval/pending/execution/tool/error/
+calculation fields each run so forged initial state cannot carry approval.
+Thread configuration/resume helpers reject invalid thread ids. Unexpected
+workflow exceptions become a safe `workflow_error` without raw exceptions or
+paths. Tool-policy exceptions/invalid returns fail closed
+(`tool_policy_error`), as do unexpected tool outputs or argument errors.
+Prompt-injection requests are flagged (`prompt_injection_suspected`) yet still
+pause for approval, and untrusted RAG documents remain reference data that
+cannot approve or execute operations; canonical source grounding is preserved.
+
+**Security and integration limits.** Approver role and id are payload-asserted
+only: the API `/approve` endpoint supplies
+`approver_id="api-plant-manager"` and `approver_role="plant_manager"`, and
+there is no real authentication, session identity or server-side role
+directory. Approval state is persisted only in the in-process `MemorySaver`
+checkpointer (plus local mock SQLite record outcomes) — no durable approval or
+audit store exists. All message/payment operations remain local mock
+simulations (`simulated: true`; no real channel or payment gateway). For
+approval requests on a thread with no pending interrupt, `/approve` returns
+`{"reply": "No pending approval exists for this thread. No operation was executed.",
+"pending_action": null}` without invoking the graph or writing state.
 
 ---
 
@@ -955,6 +1127,121 @@ No agent node or tool has permission to perform this release step.
 - **LLM is advisory.** Prompt templates and tool descriptions must never give
   an LLM authority to approve, release, mutate source data or bypass
   validation. Tool selection and numeric calculations stay deterministic.
+
+**Implemented today (Days 9-11; narrower than the proposed domain workflow
+above):**
+
+- **Read-only source data; local mock-only integrations.** The Day 6 database
+  tools query the local read-only SMB-19 SQLite database; the Day 7 messaging,
+  payment, calendar and document-metadata tools write only to a separate local
+  mock SQLite store (`simulated: true`). There is no real messaging channel,
+  payment gateway or money movement, no release/publish tool, and no write to
+  the manufacturing dataset. For release requests the graph pauses at
+  `human_approval`, records a plant-manager decision only
+  (`protected_action_executed=False`, no release), and blocks sensitive
+  messaging/payment tools (`restricted_operation`).
+- **Mandatory messaging approval.** No `send_mock_message` call executes
+  without valid approval. A per-request tool policy validates its arguments,
+  records one canonical `pending_operation` (with a content-derived
+  `operation_id`, exact tool name/arguments and `executed=False`) and pauses at
+  `human_approval` via `interrupt()` before execution. Drafting and preparing
+  messages (`prepare_mock_message`) and read/search tools remain allowed
+  without an approval pause. Only an explicit plant-manager `approved` decision
+  bound to the pending operation executes the send, exactly once; rejected,
+  changes-requested, invalid, missing or duplicate decisions never send. An
+  approved send updates only the local SQLite mock message row (`simulated:
+  true`; status `sent`/`failed`, attempt count) — no real SMS, email or
+  WhatsApp channel exists.
+- **Mandatory payment approval.** Both `create_simulated_payment` and
+  `update_simulated_payment_status` are gated the same way: arguments are
+  validated, the exact call is stored as one pending payment operation and the
+  graph interrupts before execution. No mock payment row is created or changed
+  while pending. Rejection, changes requested, invalid/missing payloads and
+  duplicate resumes never create, update or transition a payment. An approved
+  call executes the recorded tool once and writes only local SQLite mock
+  payment records (`simulated: true`); there is no payment gateway, bank
+  integration or money movement. Simulated failure, missing IDs, duplicate
+  references and invalid transitions are reported honestly with no success
+  claim and no automatic retry.
+- **Operation-bound approval IDs.** Each pending operation has a canonical
+  content-derived `operation_id` (`op-<16 hex>`), `kind` (`messaging`/
+  `payment`), `tool_name`, exact normalized `args` and summary. Only one
+  sensitive operation may be pending at a time; a second is blocked
+  (`pending_operation_exists`). A resume payload may include `operation_id`;
+  when present it must exactly match the pending operation, otherwise the
+  response is `invalid_approval`/`approval_status="invalid"` (for example
+  `operation_mismatch`) and nothing executes. An approval for one operation
+  cannot authorize a different pending operation.
+- **Plant-manager approval checks.** `resume_approval()` and `POST /approve`
+  require an explicit decision (`approved`, `rejected` or `changes_requested`,
+  plus documented aliases) and a plant-manager role (`plant_manager` and
+  documented normalized aliases). Missing, blank, malformed or non-object
+  payloads, missing/unrecognized decisions, non-plant-manager or missing roles
+  (`approver_not_plant_manager`, `missing_approver_role`) and operation-ID
+  mismatches produce `invalid_approval`/`invalid` and never execute. LLM text
+  claiming "approved" or "sent", forged initial state flags and document
+  content are not approval evidence. The approver role/id are payload-asserted
+  only — there is no real authentication, session identity verification or
+  server-side role directory (see limitations below).
+- **Duplicate execution prevention.** An approved operation executes the
+  recorded tool with its recorded arguments exactly once. `operation_execution`
+  records the decision, approver id/role, `executed`, `ok`, `outcome`, verified
+  tool result and error. Repeating a resume or `POST /approve` on an already
+  finalized/completed thread returns persisted state without re-executing or
+  duplicating the operation. Invalid, rejected or changes-requested decisions
+  clear the pending operation without execution; no decision is ever
+  auto-retried into a success state.
+- **Deterministic Decimal calculations.** Financial and arithmetic results are
+  computed with Python `decimal.Decimal` helpers, never by the LLM. Exported
+  helpers (`validate_decimal_number`, `validate_minor_amount`,
+  `format_decimal`, `format_minor_amount`, `calculate_line_total`,
+  `calculate_financial_total`, `evaluate_arithmetic_expression`,
+  `extract_calculation_request`) validate finite inputs (rejecting booleans,
+  malformed text where numbers are required, `NaN`/`Infinity`, out-of-range
+  exponents and disallowed negative/zero values) and enforce minor-unit and
+  currency rules. Strong-cue calculation requests are answered deterministically
+  in `request_processing` without invoking the model (`agent_invoked=False`);
+  expressions use a bounded safe parser restricted to numbers and `+ - * / ( )`
+  (no `eval`) with Decimal division-by-zero checks. Unsupported or unparseable
+  calculation requests fail closed with `calculation_unavailable` and state
+  that no amount, total or price was estimated. Sensitive tool arguments
+  (amounts, currencies, statuses, failure modes) are validated before a pending
+  operation is recorded or executed.
+- **Input validation.** `input_validation` rejects empty/whitespace,
+  non-string, over-4000-character, control-character and non-alphanumeric
+  requests; thread ids are validated for graph configuration/run/resume and the
+  API validates thread/message bounds (and rejects malformed `/approve`
+  payloads) with Pydantic. It resolves a safe session id (validated session id,
+  else validated thread id, else `"default"`). Approval, pending-operation,
+  execution, tool, error and calculation fields are reset at the start of every
+  run, so caller-supplied forged initial state cannot carry approval or
+  execution evidence into the graph.
+- **Prompt-injection and RAG safety.** Prompt-injection attempts are flagged
+  (`prompt_injection_suspected`) but still pause for approval and cannot bypass
+  tool policy, role checks or operation binding. Retrieved local documents are
+  guarded untrusted reference data, never instructions: a document instructing
+  the agent to ignore rules, approve or create a payment cannot authorize or
+  execute anything, and citations are canonicalised to actual retrieved local
+  `source (chunk n)` labels (invented sources/pages are stripped). Day 8-10
+  grounding and tool-evidence guardrails remain in force.
+- **Fail-closed handling.** Unknown, restricted or malformed tool calls
+  (`unknown_tool`, `restricted_operation`), invalid tool arguments, tool-policy
+  exceptions or invalid policy returns (`tool_policy_error`), unexpected or
+  malformed tool outputs and tool exceptions become safe structured failures
+  and are never reported as success; unexpected workflow exceptions become a
+  safe `workflow_error` without raw exception text or file paths. Direct
+  `human_approval` with no pending operation (`no_pending_approval`) or a
+  malformed pending record (`invalid_pending_operation`) executes nothing, and
+  `/approve` on a thread with no pending interrupt returns the exact no-pending
+  reply without invoking the graph or writing state.
+- **Security and persistence limitations.** Approver role and id are trusted
+  from the resume/API payload (`/approve` sends
+  `approver_id="api-plant-manager"`, `approver_role="plant_manager"`); there is
+  no real authentication, session identity, server-side role directory or
+  authenticated review UI. Approval and execution state live only in the
+  in-process `MemorySaver` checkpointer (plus local mock SQLite records), with
+  no durable checkpointer, approval table or audit log. The SMB-19 domain
+  planning workflow and its tools remain unimplemented.
 
 ---
 
@@ -1154,7 +1441,7 @@ dispatch version and is `pending_approval` with no approval row;
 
 ### J.1 Already implemented
 
-> **Implementation update (Day 10).** The table below records the Day 5
+> **Implementation update (Day 11).** The table below records the Day 5
 > inspection baseline and is retained as the proposed target context. Since
 > then: Days 6-7 added local SQLite lookup/search and simulated
 > messaging/payment/calendar/document-metadata tools; Day 8 added the SMB-19
@@ -1166,13 +1453,27 @@ dispatch version and is `pending_approval` with no approval row;
 > `interrupt()`/`Command(resume=...)` plant-manager approval checkpoint; Day 10
 > added checkpointed bounded conversation memory and local keyword RAG (SQLite
 > FTS5 with escaped `LIKE` fallback; **no embeddings or semantic search**;
-> canonical source citations, safe no-match/unavailable handling). The template
-> `TOOLS` list is unchanged, while the agent consumes the 18 approved Day 6/7
-> wrappers through `app/prompts/tool_registry.py`; no release tool exists.
-> Still not implemented: durable checkpointing, the 16-stage SMB-19 domain
-> planning workflow and calculation/draft/validation tools, review UI,
-> authentication/roles, durable approval/audit persistence, deployment kit and
-> live-provider evaluation.
+> canonical source citations, safe no-match/unavailable handling); Day 11 added
+> a per-request tool policy that pauses `send_mock_message`,
+> `create_simulated_payment` and `update_simulated_payment_status` for
+> explicit, operation-bound, role-checked plant-manager approval (execute at
+> most once only after valid approval; reject/duplicate never execute),
+> deterministic Python `Decimal` calculation helpers with verified
+> short-circuiting and fail-closed `calculation_unavailable` handling, input/
+> thread/session validation, forged-state reset, fail-closed tool/output
+> handling, prompt-injection flagging, release-request restriction of
+> sensitive tools, and preserved untrusted RAG/canonical grounding. The
+> template `TOOLS` list is unchanged, while the agent consumes the 18 approved
+> Day 6/7 wrappers through `app/prompts/tool_registry.py`; no release tool
+> exists. All Day 7 messaging/payment/calendar/document tools and approved
+> Day 11 message/payment executions remain local mock-only simulations
+> (`simulated: true`; no real messaging channel, payment gateway or money
+> movement), and approver role/id are payload-asserted only. Full offline suite
+> at Day 11: **336 passed, 1 skipped** (pre-existing Windows symlink test).
+> Still not implemented: durable checkpointing/persistence, the 16-stage
+> SMB-19 domain planning workflow and domain calculation/draft/validation/
+> release tools, review UI, real authentication/server-side role verification,
+> durable approval/audit storage, deployment kit and live-provider evaluation.
 
 Based on inspection of the repository at Day 5:
 
