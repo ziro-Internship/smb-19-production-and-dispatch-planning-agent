@@ -4,7 +4,7 @@
 
 Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `ziro-Internship`).
 
-> **Project status: under development (Day 11 of 20).**
+> **Project status: under development (Day 12 of 20).**
 > The repository contains the Ziro agent scaffold, a working Python
 > environment, the Day 2 problem definition, the Day 3 synthetic data schema
 > ([`DATA_SCHEMA.md`](DATA_SCHEMA.md)), the Day 4 synthetic dataset and data
@@ -17,6 +17,9 @@ Built in the **Ziro.digital 20-Day Agent Internship** (GitHub organization: `zir
 > the Day 10 **conversation memory and local keyword RAG** inside that graph,
 > and the Day 11 **human approval guardrails for simulated messaging/payments,
 > deterministic Python `Decimal` calculations and input/security guardrails**.
+> Day 12 adds a working **Web Chat channel** served by FastAPI
+> (`app/api.py` + `app/static/`) that uses only the existing `/chat` and
+> `/approve` endpoints.
 > Day 10 retrieval uses local SQLite FTS5 keyword search (with an escaped
 > `LIKE` fallback) — it does **not** use embeddings or vector semantic search.
 > Day 7 messages, payments, calendar events and document metadata remain local
@@ -186,7 +189,7 @@ smb-19-production-and-dispatch-planning-agent/
 ├── .github/workflows/tests.yml   CI: install dependencies and run tests
 ├── app/
 │   ├── __init__.py
-│   ├── api.py                    FastAPI app: /health, /chat, /approve (template graph offline; Day 9-11 graph when LLM_MODEL is set)
+│   ├── api.py                    FastAPI app: /health, /chat, /approve, and Day 12 Web Chat (GET / and GET /chat; template graph offline, Day 9-11 graph when LLM_MODEL is set)
 │   ├── database.py               Day 6 SQLite schema allowlist, read-only connections, CSV initializer
 │   ├── graph.py                  Days 9-11 seven-node LangGraph workflow (+ legacy template graph builder)
 │   ├── llm.py                    Model selection, temperature/credential validation + offline fallback (Days 1, 8)
@@ -200,6 +203,10 @@ smb-19-production-and-dispatch-planning-agent/
 │   │   ├── system.md             System prompt (template placeholder, unchanged)
 │   │   ├── system_prompt.py      Day 8 reusable SMB-19 system prompt
 │   │   └── tool_registry.py      Day 8 registry of 18 approved LangChain wrappers
+│   ├── static/
+│   │   ├── index.html            Day 12 Web Chat page (served at / and GET /chat)
+│   │   ├── styles.css            Day 12 responsive chat styles
+│   │   └── app.js                Day 12 Web Chat logic: /chat, /approve, thread IDs, approval panel
 │   ├── rag/
 │   │   ├── __init__.py           Day 10 RAG package exports
 │   │   ├── ingestion.py          Safe local document/directory ingestion, duplicate/update handling
@@ -250,6 +257,8 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── test_day10_memory.py      Day 10 history limit/trimming, session isolation and follow-up tests
 │   ├── test_day10_rag.py         Day 10 ingestion, FTS5/LIKE retrieval, grounding and safe-error tests
 │   ├── test_day10_integration.py Day 10 graph/API integration (memory + conditional RAG + approval)
+│   ├── test_day11_guardrails.py  Day 11 approval, calculation, validation and security guardrail tests
+│   ├── test_day12_web_chat.py    Day 12 Web Chat page, API integration, thread isolation and approval tests
 │   ├── test_environment.py       Day 1 environment checks
 │   ├── test_graph.py             Graph tests
 │   └── test_tools.py             Tool tests
@@ -282,7 +291,11 @@ thread-scoped state and an explicit approval interrupt/resume checkpoint. Day
 10 adds checkpointed conversation memory, local document ingestion/retrieval
 (keyword/FTS5 only, no embeddings) and canonical source grounding to that same
 seven-node graph, plus four fictional sample documents under
-`data/documents/`. The SMB-19 domain planning logic (order intake,
+`data/documents/`. Day 11 adds human approval guardrails for simulated
+messaging/payment operations, deterministic calculations and input/security
+validation. Day 12 adds a local Web Chat page under `app/static/` served by
+FastAPI at `/` and `GET /chat`, wired only to the existing `/chat` and
+`/approve` endpoints. The SMB-19 domain planning logic (order intake,
 inventory/BOM/capacity planning, drafting and publishing plans) is still not
 implemented, and the terminal CLI plus the offline default API mode remain the
 template demo. `EVALS.md` and `ADOPTION.md` are still template placeholders and
@@ -1347,17 +1360,25 @@ fail-closed handling, unexpected tool outputs, untrusted RAG/grounding and API
 validation/approval flows. The full offline suite is **336 passed, 1 skipped**
 (the skip is the pre-existing Windows symlink test).
 
-### Current state (Day 11)
+### Current state (Day 12)
 
 The full SMB-19 domain planning application is still under development: order
 intake, inventory checks, BOM/material calculations, capacity planning, draft
-plan creation/publishing and review screens are not implemented. What exists
-now and is tested offline:
+plan creation/publishing and domain plan review screens are not implemented.
+What exists now and is tested offline:
 
 - **Template scaffold (offline default).** The Day 5 template graph, CLI and
   API demo still work. `python -m app.graph` runs the template CLI loop, and
   with `LLM_MODEL` empty `app/api.py` builds the template graph so the original
   `/health`, `/chat` and `/approve` behaviour and tests are preserved.
+- **Web Chat channel (Day 12).** FastAPI serves a responsive static chat page
+  at `/` and `GET /chat` (`app/static/index.html`, `styles.css`, `app.js`).
+  It calls the existing `POST /chat` and `POST /approve` endpoints using
+  same-origin relative URLs, keeps a thread ID in browser `sessionStorage`,
+  shows pending approvals with Approve/Reject controls (passing
+  `operation_id` when present), and displays loading and error states. No
+  frontend framework, build step, new dependency, secret or duplicate agent
+  execution path is introduced.
 - **Day 9-11 seven-node workflow.** `app/graph.py` implements the
   conversation/lookup/tool/document/approval workflow with checkpointed
   `thread_id` state, conditional routing, an explicit `interrupt()`/
@@ -1409,13 +1430,84 @@ approval checkpoint; a pending simulated message send or payment operation
 executes only after `/approve` with the matching `operation_id`. Neither mode
 produces an actual production or dispatch plan today.
 
+### Web Chat channel (Day 12)
+
+The FastAPI app serves a lightweight, responsive Web Chat page backed by the
+existing `POST /chat` and `POST /approve` endpoints. No frontend framework,
+build step, extra dependency or separate agent execution path is used.
+
+**Start the application (PowerShell, from the repository root):**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+uvicorn app.api:app --reload
+```
+
+Keep that terminal open. **Web Chat URL:**
+
+`http://127.0.0.1:8000/`
+
+<http://127.0.0.1:8000/chat> serves the same page; the existing Swagger UI
+remains at <http://127.0.0.1:8000/docs>.
+
+**Send a message:** type in the input box and press **Enter** or click
+**Send**. The page shows your message, a loading indicator while waiting, and
+the agent reply. Errors (for example validation errors or an unreachable
+server) appear in the red error banner. The input accepts up to 4000
+characters.
+
+**Try the offline default** (`LLM_MODEL` empty, which serves the template demo
+graph):
+
+1. Send `Hello` — the agent replies using the offline template model.
+2. Send a follow-up in the same thread — the conversation history continues.
+3. Send `send Asha: meeting at 5` — nothing executes yet; the page shows an
+   **approval panel** with the pending `send_message` request.
+4. Click **Approve** to run the template demo tool through `POST /approve`, or
+   **Reject** to cancel it. The result is shown as the next agent reply.
+
+When `LLM_MODEL` is configured, the same page talks to the Day 9-11 workflow:
+sensitive simulated message/payment operations pause for explicit
+plant-manager approval, and the Approve/Reject buttons call `POST /approve`
+with the pending `operation_id` (`{"thread_id": "...", "approve": true,
+"operation_id": "op-..."}`). The browser never calls a messaging, payment or
+other sensitive tool directly, and approval checks are never bypassed. All
+such operations remain local simulations only.
+
+**Conversation/thread IDs:** on first load the page creates a thread ID such
+as `web-<uuid>`, displays it in the header, and stores it in the browser tab's
+`sessionStorage`. Follow-up messages and page reloads reuse that ID so
+conversation memory continues on the server. Click **New conversation** to
+generate a fresh thread ID and start an isolated conversation. Separate tabs
+and thread IDs have independent in-process `MemorySaver` history on the server;
+restarting the server clears that in-memory history.
+
+**Test the channel:**
+
+```powershell
+# With the server running in another terminal, check the page responds
+(Invoke-WebRequest -Uri http://127.0.0.1:8000/ -UseBasicParsing).StatusCode
+
+# Run only the Day 12 Web Chat tests (offline)
+python -m pytest tests/test_day12_web_chat.py -q
+
+# Run the full test suite and evals
+python -m pytest -q
+python evals/run_evals.py
+```
+
+Expected page status: `200`. The Day 12 tests cover page/static accessibility,
+API integration, multi-message threads, thread isolation, error handling,
+template and Day 11 operation-bound approval requests, and preservation of the
+existing `/health`, `/chat` and `/approve` routes.
+
 ### Planned SMB-19 entry points (not implemented)
 
 When the domain layer is built, the intended commands will be documented here,
 for example loading a planning day, drafting a plan, and approving/publishing
 it. Do not treat those future commands as available today. The implemented
-offline Day 10 ingestion example above (and the graph helpers in section 10)
-are the only runnable pieces so far.
+offline Day 10 ingestion example, Day 12 Web Chat and graph helpers in section
+10 are the runnable pieces today.
 
 ### Tests and evals
 
@@ -1463,6 +1555,12 @@ input-validation and security-guardrail tests:
 
 ```powershell
 python -m pytest tests/test_day11_guardrails.py -q
+```
+
+Run only the Day 12 offline Web Chat channel tests:
+
+```powershell
+python -m pytest tests/test_day12_web_chat.py -q
 ```
 
 Template evaluation conversations (still the template demo and not connected to
@@ -1577,12 +1675,23 @@ section 10 and in `DESIGN.md`.
 
 ## 12. Current development status
 
-**Day 11 of 20 — human approval, deterministic calculations and input/security
-guardrails. Days 1-10 are complete; the full SMB-19 planning agent remains
-under development.**
+**Day 12 of 20 — working Web Chat channel. Days 1-11 are complete; the full
+SMB-19 planning agent remains under development.**
 
 Done:
 
+- Day 12: added a working responsive Web Chat channel served by the existing
+  FastAPI app (`app/api.py`, `app/static/index.html`, `app/static/styles.css`,
+  `app/static/app.js`). The page uses same-origin requests to the existing
+  `POST /chat` and `POST /approve` endpoints, displays conversation messages,
+  loading and error states, maintains a browser-tab thread ID for conversation
+  memory, supports multiple messages and isolated new conversations, and shows
+  approval-required actions with Approve/Reject controls that pass the pending
+  `operation_id` when present. No sensitive tool executes without the existing
+  backend approval checkpoint, no real messaging/payment integration or
+  authentication exists, and no new dependencies or secrets were added. Added
+  offline tests `tests/test_day12_web_chat.py`; updated README with startup,
+  URL, usage, thread, approval and testing instructions.
 - Day 11: added explicit plant-manager approval before simulated message sends
   and payment create/update operations through the existing seven-node graph's
   `human_approval` interrupt/resume checkpoint. Sensitive tools are deferred by
@@ -1709,8 +1818,10 @@ Not done yet (planned for later days):
   generation, plan validation/publishing and the associated planning state.
 - Durable checkpointing and persisted planning/approval/audit stores (the
   current checkpointer is in-process `MemorySaver`).
-- Plan explanation and approval screens, authentication, role verification and
-  a separate human-triggered release action.
+- Plan explanation and domain-plan review screens (the Day 12 Web Chat is the
+  channel UI and template/simulated-operation approval surface, not a
+  production-plan review screen), authentication, role verification and a
+  separate human-triggered release action.
 - Testing the agent workflow end to end against a live model provider (the
   provider package and API key are optional and not installed by default).
 - Replacing local simulated messaging/payment backends with approved real

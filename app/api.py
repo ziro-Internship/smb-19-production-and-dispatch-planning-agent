@@ -1,4 +1,8 @@
-"""HTTP API for your agent (Day 12). Run: uvicorn app.api:app --reload
+"""HTTP API for the SMB-19 agent. Run: uvicorn app.api:app --reload
+
+Day 12 Web Chat: GET / (and GET /chat) serves a lightweight local chat page
+from app/static/ that calls the existing POST /chat and POST /approve routes.
+No separate agent execution path or frontend framework is introduced.
 
 Day 11 approval safety: thread ids are validated, pending simulated
 messaging/payment operations are approved or rejected through the Day 9-11
@@ -7,9 +11,12 @@ approval never writes to or executes the SMB-19 workflow. The original offline
 template graph behavior is preserved when no model is configured.
 """
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field, field_validator
@@ -18,7 +25,10 @@ from app.graph import build_graph, build_template_graph
 from app.memory import sanitize_session_id
 
 load_dotenv()
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+WEB_CHAT_INDEX = STATIC_DIR / "index.html"
 app = FastAPI(title="Agent API")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Preserve the original offline template API/tests when no model is configured;
 # a configured deployment uses the Day 9 SMB-19 workflow.
 graph = build_graph() if os.getenv("LLM_MODEL", "").strip() else build_template_graph()
@@ -135,6 +145,13 @@ def _pending_action(out: dict) -> dict | None:
             )
         return action
     return None
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/chat", include_in_schema=False)
+def web_chat():
+    """Serve the Day 12 Web Chat page (uses the existing /chat and /approve API)."""
+    return FileResponse(WEB_CHAT_INDEX, media_type="text/html")
 
 
 @app.get("/health")

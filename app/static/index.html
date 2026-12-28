@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMB-19 Web Chat</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-copy">
+        <p class="eyebrow">SMB-19 Production &amp; Dispatch Planning Agent</p>
+        <h1>Web Chat</h1>
+        <p class="subtitle">
+          Chat with the agent about lookups, local documents, calculations and
+          simulated operations. Sensitive actions always require human approval.
+        </p>
+      </div>
+      <div class="thread-controls">
+        <span class="thread-label">Thread ID</span>
+        <code id="thread-id" class="thread-id" title="Conversation thread ID"></code>
+        <button id="new-conversation" class="button button-secondary" type="button">
+          New conversation
+        </button>
+      </div>
+    </header>
+
+    <main class="chat-panel">
+      <section
+        id="messages"
+        class="messages"
+        aria-live="polite"
+        aria-label="Conversation messages"
+      >
+        <article class="message assistant" data-role="assistant">
+          <div class="message-label">Agent</div>
+          <div class="message-body">
+            Hello! Send a message to get started. Simulated messages and payments
+            will pause here for your explicit approval before anything executes.
+          </div>
+        </article>
+      </section>
+
+      <div
+        id="typing-indicator"
+        class="typing-indicator"
+        role="status"
+        aria-live="polite"
+        hidden
+      >
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="typing-text">Agent is thinking...</span>
+      </div>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+      <section
+        id="approval-panel"
+        class="approval-panel"
+        aria-labelledby="approval-heading"
+        hidden
+      >
+        <div class="approval-header">
+          <div>
+            <p class="approval-eyebrow">Human approval required</p>
+            <h2 id="approval-heading">Review before continuing</h2>
+          </div>
+          <span class="approval-badge">Not executed yet</span>
+        </div>
+        <p id="approval-summary" class="approval-summary"></p>
+        <details class="approval-details">
+          <summary>Review request details</summary>
+          <pre id="approval-details"></pre>
+        </details>
+        <p class="approval-note">
+          Nothing sensitive runs until you choose Approve. Approving authorizes
+          only the exact pending request shown above. Reject cancels it.
+        </p>
+        <div class="approval-actions">
+          <button id="approve-button" class="button button-approve" type="button">
+            Approve
+          </button>
+          <button id="reject-button" class="button button-reject" type="button">
+            Reject
+          </button>
+        </div>
+      </section>
+
+      <form id="chat-form" class="composer" autocomplete="off">
+        <label class="sr-only" for="message-input">Message</label>
+        <input
+          id="message-input"
+          name="message"
+          type="text"
+          maxlength="4000"
+          placeholder="Type a message and press Enter..."
+          autocomplete="off"
+          required
+        >
+        <button id="send-button" class="button button-primary" type="submit">
+          Send
+        </button>
+      </form>
+      <p class="composer-hint">
+        Press Enter to send. Messages stay on this local server and are kept per
+        thread ID.
+      </p>
+    </main>
+  </div>
+</body>
+</html>
