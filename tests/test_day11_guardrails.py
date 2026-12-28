@@ -3103,8 +3103,28 @@ def test_api_validates_inputs_and_no_pending_approval_never_executes_or_writes_s
         {"thread_id": "bad\x00thread", "approve": True},
         {"thread_id": "t" * 101, "approve": True},
         {"thread_id": "valid-thread", "approve": "not-a-bool-value"},
+        {"thread_id": "valid-thread", "approve": "yes"},
+        {"thread_id": "valid-thread", "approve": "true"},
+        {"thread_id": "valid-thread", "approve": 1},
         {"thread_id": "valid-thread", "approve": True, "operation_id": 123},
+        {"thread_id": "valid-thread", "approve": True, "operation_id": ""},
+        {"thread_id": "valid-thread", "approve": True, "operation_id": "   "},
         {"thread_id": "valid-thread", "approve": True, "operation_id": "o" * 101},
+        {
+            "thread_id": "valid-thread",
+            "approve": True,
+            "approver_role": "plant_manager",
+        },
+        {
+            "thread_id": "valid-thread",
+            "approve": True,
+            "approver_id": "someone-else",
+        },
+        {
+            "thread_id": "valid-thread",
+            "approve": True,
+            "comments": "ignored?",
+        },
         {"thread_id": "valid-thread"},
         {"approve": True},
     ]
@@ -3242,6 +3262,8 @@ def test_api_chat_and_approve_flow_binds_operation_and_blocks_duplicate_executio
     assert fake.invoke_calls == 1
     assert list_payments()["data"]["count"] == 0
 
+    # Wrong or missing operation ids are rejected before the graph resumes and
+    # leave the pending interrupt intact for a corrected decision.
     wrong_approval = client.post(
         "/approve",
         json={
@@ -3250,39 +3272,57 @@ def test_api_chat_and_approve_flow_binds_operation_and_blocks_duplicate_executio
             "operation_id": "op-0000000000000000",
         },
     )
-    assert wrong_approval.status_code == 200
-    wrong_body = wrong_approval.json()
-    assert wrong_body == {
-        "reply": (
-            "No valid explicit plant manager approval was received for pending payment "
-            f"operation {op1} ({summary1}), so it was not executed. The simulated "
-            "payment was not executed and no payment record was created. This payment "
-            "operation is simulated in the local mock store; no payment gateway was "
-            "contacted and no real money moved."
-        ),
-        "pending_action": None,
+    assert wrong_approval.status_code == 409
+    assert wrong_approval.json() == {
+        "detail": (
+            "The supplied operation_id does not match the pending operation. "
+            "No operation was executed; the pending approval is unchanged."
+        )
     }
-    bad_state = graph.get_state(make_thread_config("api-pay-bad")).values
-    assert bad_state["execution_status"] == "needs_approval"
-    assert bad_state["approval_status"] == "invalid"
-    assert bad_state["requires_human_approval"] is True
-    assert bad_state["pending_operation"] is None
-    assert bad_state["operation_execution"]["executed"] is False
-    assert bad_state["operation_execution"]["ok"] is False
-    assert bad_state["operation_execution"]["outcome"] == "invalid_approval"
-    assert bad_state["error"]["code"] == "invalid_approval"
-    assert bad_state["tool_calls"] == []
-    assert bad_state["tool_results"] == []
+    missing_approval = client.post(
+        "/approve", json={"thread_id": "api-pay-bad", "approve": True}
+    )
+    assert missing_approval.status_code == 409
+    assert missing_approval.json() == {
+        "detail": (
+            "A pending simulated operation requires the matching operation_id. "
+            "No operation was executed; the pending approval is unchanged."
+        )
+    }
+    bad_state = graph.get_state(make_thread_config("api-pay-bad"))
+    assert bad_state.interrupts
+    assert bad_state.values["pending_operation"]["operation_id"] == op1
+    assert bad_state.values["pending_operation"]["status"] == "pending"
+    assert bad_state.values["approval_status"] == "pending"
+    assert bad_state.values["operation_execution"] is None
     assert fake.invoke_calls == 1
     assert list_payments()["data"]["count"] == 0
 
-    # Retrying with the correct id after invalidation still cannot execute anything.
-    after_invalid = client.post(
+    # The still-pending operation can then be explicitly rejected using its id.
+    rejected_bad = client.post(
+        "/approve",
+        json={"thread_id": "api-pay-bad", "approve": False, "operation_id": op1},
+    )
+    assert rejected_bad.status_code == 200
+    rejected_bad_body = rejected_bad.json()
+    assert rejected_bad_body["pending_action"] is None
+    assert "explicitly rejected pending payment operation" in rejected_bad_body["reply"]
+    rejected_state = graph.get_state(make_thread_config("api-pay-bad")).values
+    assert rejected_state["approval_status"] == "rejected"
+    assert rejected_state["pending_operation"] is None
+    assert rejected_state["operation_execution"]["executed"] is False
+    assert rejected_state["operation_execution"]["outcome"] == "rejected"
+    assert rejected_state["tool_calls"] == []
+    assert rejected_state["tool_results"] == []
+    assert fake.invoke_calls == 1
+    assert list_payments()["data"]["count"] == 0
+
+    after_reject = client.post(
         "/approve",
         json={"thread_id": "api-pay-bad", "approve": True, "operation_id": op1},
     )
-    assert after_invalid.status_code == 200
-    assert after_invalid.json() == {
+    assert after_reject.status_code == 200
+    assert after_reject.json() == {
         "reply": "No pending approval exists for this thread. No operation was executed.",
         "pending_action": None,
     }

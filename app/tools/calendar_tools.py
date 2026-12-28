@@ -203,11 +203,56 @@ def _resolve_filters(filters: Any) -> dict[str, str]:
 
 
 def _day_start(date_value: str) -> str:
-    return f"{date_value}T00:00:00"
+    """Validate and normalize a date string to ``YYYY-MM-DDTHH:MM:SS`` format.
+
+    Raises ``ToolValidationError`` if the date is not a valid ``YYYY-MM-DD``
+    date (e.g. month outside 1-12, day outside 1-31, empty string, or wrong
+    format).
+    """
+    if not isinstance(date_value, str) or not date_value.strip():
+        raise ToolValidationError(
+            "invalid_date", "Date must be a non-empty string in YYYY-MM-DD format."
+        )
+    value = date_value.strip()
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        raise ToolValidationError(
+            "invalid_date", f"Date '{value}' is not a valid YYYY-MM-DD date."
+        )
+    # Reject year 0 or negative years.
+    if day.year <= 0:
+        raise ToolValidationError(
+            "invalid_date", f"Date year must be positive, got {day.year}."
+        )
+    return f"{value}T00:00:00"
 
 
 def _next_day_start(date_value: str) -> str:
-    day = datetime.strptime(date_value, "%Y-%m-%d")
+    """Return the start-of-day timestamp for the day after *date_value*.
+
+    Validates *date_value* as a correct ``YYYY-MM-DD`` date first.
+
+    Raises ``ToolValidationError`` if the date is not a valid ``YYYY-MM-DD``
+    date (e.g. month outside 1-12, day outside 1-31, empty string, or wrong
+    format).
+    """
+    if not isinstance(date_value, str) or not date_value.strip():
+        raise ToolValidationError(
+            "invalid_date", "Date must be a non-empty string in YYYY-MM-DD format."
+        )
+    value = date_value.strip()
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        raise ToolValidationError(
+            "invalid_date", f"Date '{value}' is not a valid YYYY-MM-DD date."
+        )
+    # Reject year 0 or negative years.
+    if day.year <= 0:
+        raise ToolValidationError(
+            "invalid_date", f"Date year must be positive, got {day.year}."
+        )
     return (day + timedelta(days=1)).strftime("%Y-%m-%dT00:00:00")
 
 

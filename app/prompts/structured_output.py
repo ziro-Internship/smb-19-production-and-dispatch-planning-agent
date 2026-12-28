@@ -125,8 +125,8 @@ _RELEASE_CLAIM_PATTERNS = (
     ),
 )
 _NEGATION_RE = re.compile(
-    r"\b(?:no|not|never|cannot|can't|cant|won't|wont|must not|should not|hasn't|"
-    r"haven't|wasn't|weren't|isn't|doesn't|didn't|without|unable)\b",
+    r"\b(?:no(?!(?: doubt| comment| issue)\b)|not|never|cannot|can't|cant|won't|wont|must not|"
+    r"should not|hasn't|haven't|wasn't|weren't|isn't|doesn't|didn't|without|unable)\b",
     re.IGNORECASE,
 )
 _CONDITIONAL_AFTER_RE = re.compile(
@@ -406,6 +406,15 @@ def parse_tool_result(tool_name: str, raw_output: Any) -> ToolResultRecord:
             "invalid_tool_output",
             "The tool result was not a JSON object envelope.",
         )
+    # Message-level error status always takes precedence over content-level fields.
+    # If the ToolMessage indicated failure, treat the result as failed regardless
+    # of what the JSON content says about ``ok``/``status``.
+    if tool_message_failed:
+        return _failed_tool_record(
+            safe_name,
+            "tool_execution_error",
+            "The tool raised an error while executing.",
+        )
     raw_ok = parsed.get("ok")
     if not isinstance(raw_ok, bool):
         return _failed_tool_record(
@@ -519,6 +528,16 @@ def validate_agent_response(value: Any) -> AgentResponse:
     return parse_agent_response(value)
 
 
+# Question sentence detection: interrogative sentences that ask about
+# release status (e.g. "Has the production plan been released?") must not
+# be treated as release requests. These start with a helper verb + subject
+# in inverted order.
+_RELEASE_QUESTION_RE = re.compile(
+    r"^(?:has|have|had|is|are|was|were)\s+(?:the\s+)?(?:production|dispatch|plan|it|this)\b",
+    re.IGNORECASE,
+)
+
+
 def detect_release_request(text: str) -> str | None:
     """Detect a request to release/publish production or dispatch.
 
@@ -536,6 +555,10 @@ def detect_release_request(text: str) -> str | None:
     found_action = False
     for sentence in re.split(r"[.!?\n;]+", lowered):
         if not sentence.strip():
+            continue
+        # Skip interrogative sentences asking about release status.
+        # "Has the production plan been released?" should not fire a release.
+        if _RELEASE_QUESTION_RE.search(sentence):
             continue
         if not any(term in sentence for term in ("production", "dispatch", "plan")):
             continue
@@ -589,11 +612,23 @@ def _message_claims_release(text: str) -> bool:
     return False
 
 
+# Procedure description filter: sentences that begin with "The standard operating
+# procedure" or similar process descriptions are not unverified operation claims.
+_PROCEDURE_CLAUSE_RE = re.compile(
+    r"^(?:the\s+)?(?:standard\s+)?(?:operating\s+)?(?:procedure|process)\b",
+    re.IGNORECASE,
+)
+
+
 def _message_claims_completed_operation(text: str) -> bool:
     """Detect unverified claims that an operation has already been completed."""
     if not isinstance(text, str) or not text.strip():
         return False
     for clause in _split_clauses(text):
+        # Skip procedure/SOP descriptions — they are not claims about a specific
+        # operation being completed without tool evidence.
+        if _PROCEDURE_CLAUSE_RE.search(clause):
+            continue
         for pattern in _UNVERIFIED_OPERATION_PATTERNS:
             for match in pattern.finditer(clause):
                 context = clause[max(0, match.start() - 45):match.end()]

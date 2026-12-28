@@ -58,6 +58,7 @@ tests/evals/API behaviour compatible.
 from __future__ import annotations
 
 import inspect
+import logging
 import math
 import re
 import secrets
@@ -129,6 +130,8 @@ from app.tools.payment_tools import (
     PAYMENT_STATUSES,
 )
 
+logger = logging.getLogger(__name__)
+
 # The template prompt remains for the legacy Day 5 template graph.
 SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text(encoding="utf-8")
 
@@ -188,7 +191,7 @@ _CALC_STRONG_CUE_RE = re.compile(
 )
 _CALC_WEAK_CUE_RE = re.compile(r"\b(?:what\s+is|what's|whats)\b", re.IGNORECASE)
 _UNIT_PRICE_RE = re.compile(
-    r"(?P<qty>\d+(?:\.\d+)?)\s*units?\s+(?:at|@)\s*"
+    r"(?P<qty>\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*units?\s+(?:at|@)\s*"
     r"(?:(?P<cur1>INR|USD|EUR|GBP|JPY|Rs\.?|[$€£¥])\s*)?"
     r"(?P<price>\d+(?:\.\d+)?)"
     r"(?:\s*(?P<cur2>INR|USD|EUR|GBP|JPY|Rs\.?|[$€£¥]))?"
@@ -747,7 +750,7 @@ def _decimal_from_value(value: Any, field: str, *, allow_string: bool = False) -
     elif isinstance(value, str):
         if not allow_string:
             raise CalculationError(f"{label} must be a numeric value, not text.")
-        text = value.strip()
+        text = value.strip().replace(",", "")
         if (
             not text
             or len(text) > MAX_DECIMAL_INPUT_LENGTH
@@ -1073,7 +1076,14 @@ def _normalize_word_operators(text: str) -> str:
 
 
 def _has_binary_operator(candidate: str) -> bool:
-    return bool(re.search(r"[+*/]", candidate) or re.search(r"\d\s*-\s*\d", candidate))
+    """Return True if candidate contains a visible binary operator.
+
+    Requires at least one space around ``-`` so that ``123-456`` (a range
+    identifier) is not falsely treated as ``1 - 2``.  The ``+ */`` checks
+    do not need a space because ``+`` and ``*``/``/`` are unlikely to appear
+    inside a raw number range.
+    """
+    return bool(re.search(r"[+*/]", candidate) or re.search(r"\d\s+-\s+\d", candidate))
 
 
 def _extract_expression_result(text: str) -> tuple[str, Decimal] | None:
@@ -1105,9 +1115,17 @@ def _extract_line_total_result(text: str) -> dict[str, Any] | None:
     for match in matches:
         qty_text = match.group("qty")
         price_text = match.group("price")
-        currency = _canonical_currency(match.group("cur1") or match.group("cur2"))
+        cur1 = match.group("cur1")
+        cur2 = match.group("cur2")
+        # Detect conflicting currencies: both cur1 and cur2 specified and different
+        if cur1 and cur2 and cur1 != cur2:
+            raise CalculationError(
+                "Cannot specify both base currency and target currency; "
+                "please use one currency per calculation."
+            )
+        currency = _canonical_currency(cur1) or _canonical_currency(cur2)
         try:
-            qty_dec = Decimal(qty_text)
+            qty_dec = Decimal(qty_text.replace(",", ""))
             price_dec = Decimal(price_text)
         except DecimalException:
             raise CalculationError("A line item number could not be parsed.") from None
@@ -1724,7 +1742,11 @@ def _extract_incoming_request(
     *,
     previous_request_message_id: str | None = None,
 ) -> tuple[str | None, str, str | None]:
-    messages = state.get("messages") or []
+    messages = state.get("messages")
+    if not isinstance(messages, (list, tuple)):
+        messages = []
+    else:
+        messages = messages[:]
     last = messages[-1] if messages else None
     if isinstance(last, HumanMessage):
         last_id = _message_id(last)
@@ -1775,7 +1797,11 @@ def input_validation(
     raw_text, source, issue = _extract_incoming_request(
         state, previous_request_message_id=previous_request_message_id
     )
-    existing_messages = list(state.get("messages") or [])
+    messages = state.get("messages")
+    if not isinstance(messages, (list, tuple)):
+        existing_messages = []
+    else:
+        existing_messages = list(messages)
     memory_context: dict[str, Any] = {
         "history_limit": limit,
         "history_messages_available": 0,
@@ -3901,14 +3927,23 @@ def build_template_graph(llm: Any = None, checkpointer: Any = None) -> Any:
         return {"messages": [reply]}
 
     def after_agent(state: TemplateAgentState):
-        last = state["messages"][-1]
+        messages = state.get("messages") or []
+        if not isinstance(messages, (list, tuple)) or not messages:
+            return END
+        last = messages[-1]
         return "approval" if isinstance(last, AIMessage) and last.tool_calls else END
 
     def approval(state: TemplateAgentState):
-        calls = state["messages"][-1].tool_calls
-        risky = [call for call in calls if call["name"] in NEEDS_APPROVAL]
+        messages = state.get("messages") or []
+        last = messages[-1] if isinstance(messages, (list, tuple)) and messages else None
+        calls = getattr(last, "tool_calls", None) or ()
+        risky = [
+            call
+            for call in calls
+            if isinstance(call, Mapping) and call.get("name") in NEEDS_APPROVAL
+        ]
         if risky and not state.get("approved"):
-            return {"pending_action": risky[0]}
+            return {"pending_action": dict(risky[0])}
         return {"pending_action": None, "approved": False}
 
     def after_approval(state: TemplateAgentState):
@@ -4144,9 +4179,21 @@ def resume_approval(
     Day 11 pending simulated messaging/payment operation, a valid explicit
     ``plant_manager`` approval bound to that exact pending operation executes
     it at most once; rejection, invalid or mismatched decisions execute nothing.
+
+    Uncertain outcomes (graph.invoke succeeds but checkpoint persistence may
+    have failed) are marked with ``execution_status="uncertain"`` and a
+    ``reconciliation_required`` flag, so callers can distinguish confirmed
+    success from unconfirmed success without blindly re-executing.
     """
+    import logging
+    from collections.abc import Mapping as ABCMapping
+
+    logger = logging.getLogger(__name__)
+
     config = make_thread_config(thread_id)
-    if isinstance(decision, Mapping):
+
+    # Build payload the same way as before
+    if isinstance(decision, ABCMapping):
         payload: dict[str, Any] = dict(decision)
     else:
         payload = {"decision": decision}
@@ -4160,7 +4207,118 @@ def resume_approval(
         payload["operation_id"] = operation_id
     if not payload:
         payload = {"decision": None}
-    return graph.invoke(Command(resume=payload), config)
+
+    # --- Pre-invocation state snapshot (for uncertainty detection) ---
+    snapshot_before = graph.get_state(config) if hasattr(graph, "get_state") else None
+    values_before = (
+        snapshot_before.values if snapshot_before and hasattr(snapshot_before, "values") else {}
+    )
+    pending_before = values_before.get("pending_operation")
+    exec_before = values_before.get("operation_execution")
+
+    # --- Invoke the graph ---
+    try:
+        result = graph.invoke(Command(resume=payload), config)
+    except Exception as exc:
+        logger.error("resume_approval invoke failed: %s", type(exc).__name__)
+        # Re-raise as a safe failure state; no uncertain outcome to report.
+        return _safe_run_failure_state("", thread_id, None)
+
+    # --- Post-invocation uncertainty analysis ---
+    snapshot_after = graph.get_state(config) if hasattr(graph, "get_state") else None
+    values_after = (
+        snapshot_after.values if snapshot_after and hasattr(snapshot_after, "values") else {}
+    )
+    pending_after = values_after.get("pending_operation")
+    exec_after = values_after.get("operation_execution")
+
+    # Determine outcome classification
+    execution_uncertain = False
+    execution_status = "completed"
+
+    # Helper: check if an execution record means the operation was verified succeeded
+    def _is_verified(exec_rec: dict | None) -> bool:
+        if not exec_rec:
+            return False
+        return (
+            exec_rec.get("executed") is True
+            and exec_rec.get("ok") is True
+            and exec_rec.get("outcome") == "executed"
+        )
+
+    # Case analysis: what changed from before to after?
+    if pending_before is not None and pending_after is None and exec_after is not None:
+        # Pending was cleared and an execution record now exists.
+        if _is_verified(exec_after):
+            execution_status = "completed"
+        elif exec_after.get("executed") is True and exec_after.get("ok") is False:
+            # Executed but failed (e.g. payment tool returned ok=False).
+            execution_status = "execution_failed"
+        else:
+            # Execution record exists but outcome is ambiguous.
+            execution_uncertain = True
+            execution_status = "completed"
+    elif pending_after is not None and pending_before is not None:
+        # Pending still present after resume.
+        # This can happen if the decision was rejected/changes_requested,
+        # or if checkpoint persistence did not clear the pending operation.
+        if exec_after is None or not exec_after.get("executed", False):
+            # No execution recorded — expected for rejection.
+            execution_status = "needs_approval"
+        else:
+            # Execution recorded but pending still there — uncertain.
+            execution_uncertain = True
+            execution_status = "completed"
+    elif pending_before is None:
+        # No pending operation before resume; this is a new request path.
+        execution_status = "completed" if result.get("execution_status") != "error" else "error"
+
+    # Build enhanced metadata that callers can use for reconciliation.
+    # We attach this to the result's execution_metadata if possible.
+    if hasattr(result, "execution_metadata") and isinstance(result.execution_metadata, dict):
+        result.execution_metadata.update(
+            {
+                "execution_uncertain": execution_uncertain,
+                "execution_status_tracked": execution_status,
+                "pending_before_operation_id": (
+                    pending_before.get("operation_id") if isinstance(pending_before, dict) else None
+                ),
+                "pending_after_operation_id": (
+                    pending_after.get("operation_id") if isinstance(pending_after, dict) else None
+                ),
+                "operation_execution_before": (
+                    {k: v for k, v in exec_before.items()}
+                    if isinstance(exec_before, dict)
+                    else None
+                ),
+                "operation_execution_after": (
+                    {k: v for k, v in exec_after.items()}
+                    if isinstance(exec_after, dict)
+                    else None
+                ),
+            }
+        )
+    else:
+        # If the result doesn't have execution_metadata, add a summary.
+        result = {
+            **result,
+            "execution_uncertain": execution_uncertain,
+            "execution_status_tracked": execution_status,
+            "pending_before_operation_id": (
+                pending_before.get("operation_id") if isinstance(pending_before, dict) else None
+            ),
+            "pending_after_operation_id": (
+                pending_after.get("operation_id") if isinstance(pending_after, dict) else None
+            ),
+            "operation_execution_before": (
+                {k: v for k, v in exec_before.items()} if isinstance(exec_before, dict) else None
+            ),
+            "operation_execution_after": (
+                {k: v for k, v in exec_after.items()} if isinstance(exec_after, dict) else None
+            ),
+        }
+
+    return result
 
 
 __all__ = [

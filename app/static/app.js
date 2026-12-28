@@ -285,7 +285,7 @@
 
     var requestThreadId = state.threadId;
     clearError();
-    clearApproval();
+    // Keep any pending approval visible until the server confirms the new request.
     appendMessage("user", message);
     els.input.value = "";
     setBusy(true);
