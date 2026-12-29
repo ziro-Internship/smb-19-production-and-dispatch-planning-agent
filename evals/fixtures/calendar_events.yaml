@@ -1,0 +1,10 @@
+# Fixed-date calendar fixtures for deterministic offline evaluation.
+# These dates are intentionally fixed and do not depend on the machine clock.
+events:
+  - key: line_changeover
+    title: Eval Line Changeover
+    event_type: maintenance
+    start_at: "2026-04-20T14:00:00"
+    end_at: "2026-04-20T15:30:00"
+    location: "Line 2"
+    notes: "Synthetic seeded evaluation event with a fixed date."
