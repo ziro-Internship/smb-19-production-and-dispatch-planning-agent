@@ -32,6 +32,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
 
+from app import tracing
 from app.llm import LLMConfigurationError, get_llm
 from app.prompts.structured_output import (
     AGENT_INTENT_VALUES,
@@ -583,28 +584,42 @@ class SMB19Agent:
             "id": call_id,
             "type": "tool_call",
         }
-        try:
-            raw_output = tool.invoke(tool_call)
-        except ValidationError as exc:
-            fields: list[str] = []
-            for error in exc.errors()[:5]:
-                location = error.get("loc", ())
-                if location:
-                    fields.append(str(location[0]))
-            field_text = ", ".join(dict.fromkeys(fields)) if fields else "required arguments"
-            return call_id, _failed_tool_record(
-                name,
-                "invalid_tool_arguments",
-                "The tool call is missing required arguments or has invalid values for: "
-                f"{field_text}.",
-            )
-        except Exception:
-            return call_id, _failed_tool_record(
-                name,
-                "tool_execution_error",
-                "The tool could not be executed safely.",
-            )
-        return call_id, parse_tool_result(name, raw_output)
+        with tracing.trace_tool_call(
+            name,
+            metadata={"phase": "agent_tool_call", "call_number": call_number},
+        ) as tool_span:
+            try:
+                raw_output = tool.invoke(tool_call)
+            except ValidationError as exc:
+                fields: list[str] = []
+                for error in exc.errors()[:5]:
+                    location = error.get("loc", ())
+                    if location:
+                        fields.append(str(location[0]))
+                field_text = ", ".join(dict.fromkeys(fields)) if fields else "required arguments"
+                record = _failed_tool_record(
+                    name,
+                    "invalid_tool_arguments",
+                    "The tool call is missing required arguments or has invalid values for: "
+                    f"{field_text}.",
+                )
+                tool_span.update(ok=False, status=record.status)
+                tool_span.mark_error("tool_invalid_arguments")
+                return call_id, record
+            except Exception:
+                record = _failed_tool_record(
+                    name,
+                    "tool_execution_error",
+                    "The tool could not be executed safely.",
+                )
+                tool_span.update(ok=False, status=record.status)
+                tool_span.mark_error("tool_execution_error")
+                return call_id, record
+            result = parse_tool_result(name, raw_output)
+            tool_span.update(ok=bool(result.ok), status=str(result.status))
+            if not result.ok:
+                tool_span.mark_error("tool_call_failed")
+            return call_id, result
 
     def _policy_deferral_response(
         self,
@@ -680,25 +695,42 @@ class SMB19Agent:
             except Exception:
                 runner = None
             if runner is not None and hasattr(runner, "invoke"):
-                try:
-                    raw_structured = runner.invoke(
-                        [*messages, HumanMessage(content=STRUCTURED_FINALIZE_PROMPT)]
-                    )
-                except (ValidationError, AgentResponseValidationError):
-                    invalid_structured = True
-                except NotImplementedError:
-                    pass
-                except ValueError:
-                    invalid_structured = True
-                except Exception:
-                    # Finalization connection/provider failure: fall back to the
-                    # final answer already returned by the model.
-                    pass
-                else:
+                with tracing.trace_llm_call(
+                    "agent.llm.structured_finalize",
+                    model=tracing.llm_model_label(llm),
+                    metadata={"call_kind": "structured_finalize"},
+                ) as structured_span:
                     try:
-                        candidate = parse_agent_response(raw_structured)
-                    except AgentResponseValidationError:
+                        raw_structured = runner.invoke(
+                            [*messages, HumanMessage(content=STRUCTURED_FINALIZE_PROMPT)]
+                        )
+                    except (ValidationError, AgentResponseValidationError):
                         invalid_structured = True
+                        structured_span.update(ok=False, status="invalid_structured_output")
+                        structured_span.mark_error("structured_output_invalid")
+                    except NotImplementedError:
+                        structured_span.update(ok=False, status="not_implemented")
+                    except ValueError:
+                        invalid_structured = True
+                        structured_span.update(ok=False, status="invalid_structured_output")
+                        structured_span.mark_error("structured_output_invalid")
+                    except Exception:
+                        # Finalization connection/provider failure: fall back to the
+                        # final answer already returned by the model.
+                        structured_span.update(ok=False, status="provider_error")
+                        structured_span.mark_error("structured_finalize_failed")
+                    else:
+                        structured_span.record_llm_response(raw_structured)
+                        try:
+                            candidate = parse_agent_response(raw_structured)
+                        except AgentResponseValidationError:
+                            invalid_structured = True
+                            structured_span.update(
+                                ok=False, status="invalid_structured_output"
+                            )
+                            structured_span.mark_error("structured_output_invalid")
+                        else:
+                            structured_span.update(ok=True, status="parsed")
 
         if candidate is not None:
             return apply_response_guardrails(
@@ -855,29 +887,46 @@ class SMB19Agent:
 
         rounds_used = 0
         call_counter = 0
+        llm_call_counter = 0
         final_ai: AIMessage | None = None
         limit_exceeded = False
+        model_label = tracing.llm_model_label(bound_model)
 
         while True:
-            try:
-                raw_response = bound_model.invoke(messages)
-            except Exception:
-                return self._safe_error_response(
-                    request_text,
-                    records,
-                    "The language model request failed. Check provider connectivity "
-                    "and configuration, then try again.",
-                    next_action="Check provider connectivity and credentials, then retry the request.",
-                )
-
-            normalized = _normalize_ai_message(raw_response)
-            if normalized is None:
-                return self._safe_error_response(
-                    request_text,
-                    records,
-                    "The language model returned an invalid response.",
-                    next_action="Retry the request or check the configured model.",
-                )
+            llm_call_counter += 1
+            with tracing.trace_llm_call(
+                "agent.llm",
+                model=model_label,
+                metadata={
+                    "call_kind": "tool_loop",
+                    "call_number": llm_call_counter,
+                    "round": rounds_used,
+                },
+            ) as llm_span:
+                try:
+                    raw_response = bound_model.invoke(messages)
+                except Exception:
+                    llm_span.update(ok=False, status="provider_error")
+                    llm_span.mark_error("llm_request_failed")
+                    return self._safe_error_response(
+                        request_text,
+                        records,
+                        "The language model request failed. Check provider connectivity "
+                        "and configuration, then try again.",
+                        next_action="Check provider connectivity and credentials, then retry the request.",
+                    )
+                llm_span.record_llm_response(raw_response)
+                normalized = _normalize_ai_message(raw_response)
+                if normalized is None:
+                    llm_span.update(ok=False, status="invalid_response")
+                    llm_span.mark_error("llm_invalid_response")
+                    return self._safe_error_response(
+                        request_text,
+                        records,
+                        "The language model returned an invalid response.",
+                        next_action="Retry the request or check the configured model.",
+                    )
+                llm_span.update(ok=True, status="response_received")
             ai_message, tool_calls, invalid_tool_calls = normalized
             messages.append(ai_message)
 

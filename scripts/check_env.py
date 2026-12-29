@@ -42,6 +42,7 @@ PACKAGES = [
     ("pytest", "pytest"),
     ("httpx", "httpx"),
     ("Faker", "faker"),
+    ("langfuse", "langfuse"),
 ]
 
 failures: list[str] = []

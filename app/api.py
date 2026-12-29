@@ -29,7 +29,8 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from app.graph import build_graph, build_template_graph
+from app import tracing
+from app.graph import WORKFLOW_NAME, build_graph, build_template_graph
 from app.memory import sanitize_session_id
 from app.tools import NEEDS_APPROVAL
 
@@ -42,6 +43,7 @@ PENDING_APPROVAL_CONFLICT_DETAIL = (
     "A human approval decision is pending for this thread. Approve or reject it "
     "before sending another message."
 )
+TEMPLATE_WORKFLOW_NAME = "smb19_template_graph"
 OPERATION_ID_REQUIRED_DETAIL = (
     "A pending simulated operation requires the matching operation_id. "
     "No operation was executed; the pending approval is unchanged."
@@ -358,13 +360,25 @@ def chat(body: ChatIn):
     if pending is not None:
         raise HTTPException(status_code=409, detail=PENDING_APPROVAL_CONFLICT_DETAIL)
 
-    try:
-        out = graph.invoke(
-            {"messages": [HumanMessage(content=body.message)]},
-            config,
-        )
-    except Exception as exc:
-        raise _service_unavailable("chat", exc, REQUEST_FAILED_DETAIL) from None
+    workflow_name = WORKFLOW_NAME if kind == "smb19" else TEMPLATE_WORKFLOW_NAME
+    with tracing.trace_workflow(
+        "chat",
+        thread_id=body.thread_id,
+        workflow_name=workflow_name,
+        metadata={"entrypoint": "api.chat"},
+    ) as trace:
+        try:
+            out = graph.invoke(
+                {"messages": [HumanMessage(content=body.message)]},
+                config,
+            )
+        except Exception as exc:
+            trace.update(
+                execution_status="error",
+                error_code="workflow_invoke_failed",
+            )
+            raise _service_unavailable("chat", exc, REQUEST_FAILED_DETAIL) from None
+        trace.update(**tracing.summarize_workflow_result(out))
     return {"reply": _extract_reply(out), "pending_action": _pending_action(out)}
 
 
@@ -395,8 +409,22 @@ def approve(body: ApproveIn):
                 return {"reply": "Okay, I won't do that.", "pending_action": None}
             # Legacy template graph: run the waiting demo tool call, then let the
             # agent answer. This path is reached only with a real pending_action.
-            graph.update_state(config, {"approved": True}, as_node="agent")
-            out = graph.invoke(None, config)
+            with tracing.trace_workflow(
+                "approve",
+                thread_id=body.thread_id,
+                workflow_name=TEMPLATE_WORKFLOW_NAME,
+                metadata={"entrypoint": "api.approve", "decision": "approved"},
+            ) as trace:
+                try:
+                    graph.update_state(config, {"approved": True}, as_node="agent")
+                    out = graph.invoke(None, config)
+                except Exception:
+                    trace.update(
+                        execution_status="error",
+                        error_code="template_approval_failed",
+                    )
+                    raise
+                trace.update(**tracing.summarize_workflow_result(out))
         except Exception as exc:
             raise _service_unavailable(
                 "template approval", exc, REQUEST_FAILED_DETAIL
@@ -419,8 +447,24 @@ def approve(body: ApproveIn):
     }
     if body.operation_id is not None:
         decision["operation_id"] = body.operation_id
-    try:
-        out = graph.invoke(Command(resume=decision), config)
-    except Exception as exc:
-        raise _service_unavailable("approval resume", exc, REQUEST_FAILED_DETAIL) from None
+    with tracing.trace_workflow(
+        "approve",
+        thread_id=body.thread_id,
+        workflow_name=WORKFLOW_NAME,
+        metadata={
+            "entrypoint": "api.approve",
+            "decision": decision["decision"],
+        },
+    ) as trace:
+        try:
+            out = graph.invoke(Command(resume=decision), config)
+        except Exception as exc:
+            trace.update(
+                execution_status="error",
+                error_code="approval_resume_failed",
+            )
+            raise _service_unavailable(
+                "approval resume", exc, REQUEST_FAILED_DETAIL
+            ) from None
+        trace.update(**tracing.summarize_workflow_result(out))
     return {"reply": _extract_reply(out), "pending_action": _pending_action(out)}

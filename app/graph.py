@@ -75,6 +75,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command, interrupt
 
+from app import tracing
 from app.llm import OfflineLLM, get_llm
 from app.memory import (
     extract_thread_id,
@@ -1686,10 +1687,16 @@ def _execute_pending_operation(pending: Mapping[str, Any]) -> dict[str, Any]:
     operation_id = pending["operation_id"]
     record: ToolResultRecord | None = None
     executed = False
+    verified = False
+    failure_code = ""
+    failure_message = ""
     tool = get_tool_map().get(tool_name)
     if tool is None:
         record = _failed_tool_record(
             tool_name, "tool_unavailable", "The approved tool is not available."
+        )
+        verified, failure_code, failure_message = _verify_executed_operation(
+            pending, record
         )
     else:
         tool_call = {
@@ -1698,31 +1705,43 @@ def _execute_pending_operation(pending: Mapping[str, Any]) -> dict[str, Any]:
             "id": f"approval_{operation_id}",
             "type": "tool_call",
         }
-        try:
-            raw_output = tool.invoke(tool_call)
-        except Exception:
-            record = _failed_tool_record(
-                tool_name,
-                "tool_execution_error",
-                "The tool could not be executed safely.",
-            )
-        else:
+        with tracing.trace_tool_call(
+            tool_name,
+            metadata={
+                "phase": "approved_pending_operation",
+                "operation_id": operation_id,
+            },
+        ) as tool_span:
             try:
-                record = parse_tool_result(tool_name, raw_output)
+                raw_output = tool.invoke(tool_call)
             except Exception:
                 record = _failed_tool_record(
                     tool_name,
-                    "invalid_tool_output",
-                    "The tool result could not be validated safely.",
+                    "tool_execution_error",
+                    "The tool could not be executed safely.",
                 )
-        executed = True
-    verified = False
-    failure_code = ""
-    failure_message = ""
-    if record is not None:
-        verified, failure_code, failure_message = _verify_executed_operation(
-            pending, record
-        )
+            else:
+                try:
+                    record = parse_tool_result(tool_name, raw_output)
+                except Exception:
+                    record = _failed_tool_record(
+                        tool_name,
+                        "invalid_tool_output",
+                        "The tool result could not be validated safely.",
+                    )
+            executed = True
+            if record is not None:
+                verified, failure_code, failure_message = (
+                    _verify_executed_operation(pending, record)
+                )
+            tool_span.update(
+                ok=bool(record.ok) if record is not None else False,
+                status=str(record.status) if record is not None else "unavailable",
+                verified=bool(verified),
+                executed=True,
+            )
+            if record is None or not record.ok or not verified:
+                tool_span.mark_error("approved_operation_not_verified")
     return {
         "executed": executed,
         "record": record,
@@ -3852,25 +3871,84 @@ def _build_agent_graph(
             tools=get_agent_tools() if tools is None else tools,
         )
 
+    def _record_node_trace(span: Any, result: Any) -> None:
+        if not isinstance(result, Mapping):
+            return
+        updates: dict[str, Any] = {}
+        for key in ("execution_status", "approval_status", "intent"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                updates[key] = value.strip()
+        if isinstance(result.get("requires_human_approval"), bool):
+            updates["requires_human_approval"] = result["requires_human_approval"]
+        final = result.get("final_response")
+        if isinstance(final, Mapping):
+            final_status = final.get("status")
+            if isinstance(final_status, str) and final_status.strip():
+                updates["final_status"] = final_status.strip()
+        operation_execution = result.get("operation_execution")
+        if isinstance(operation_execution, Mapping):
+            outcome = operation_execution.get("outcome")
+            if isinstance(outcome, str) and outcome.strip():
+                updates["operation_outcome"] = outcome.strip()
+            if isinstance(operation_execution.get("executed"), bool):
+                updates["operation_executed"] = operation_execution["executed"]
+        span.update(**updates)
+        error = result.get("error")
+        if isinstance(error, Mapping):
+            code = error.get("code")
+            safe_code = code.strip() if isinstance(code, str) and code.strip() else "node_error"
+            span.mark_error("node_error", error_code=safe_code)
+
     def input_validation_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        return input_validation(state, config, _settings=active_settings)
+        with tracing.trace_node("input_validation") as span:
+            result = input_validation(state, config, _settings=active_settings)
+            _record_node_trace(span, result)
+            return result
 
     def request_processing_node(state: AgentState) -> dict[str, Any]:
-        return request_processing(state, _settings=active_settings)
+        with tracing.trace_node("request_processing") as span:
+            result = request_processing(state, _settings=active_settings)
+            _record_node_trace(span, result)
+            return result
 
     def agent_execution(state: AgentState) -> dict[str, Any]:
-        return _run_agent_step(state, active_agent, settings=active_settings)
+        with tracing.trace_node("agent_execution") as span:
+            result = _run_agent_step(state, active_agent, settings=active_settings)
+            _record_node_trace(span, result)
+            return result
+
+    def tool_result_processing_node(state: AgentState) -> dict[str, Any]:
+        with tracing.trace_node("tool_result_processing") as span:
+            result = tool_result_processing(state)
+            _record_node_trace(span, result)
+            return result
+
+    def human_approval_node(state: AgentState) -> dict[str, Any]:
+        with tracing.trace_node("human_approval") as span:
+            result = human_approval(state)
+            _record_node_trace(span, result)
+            return result
+
+    def error_handling_node(state: AgentState) -> dict[str, Any]:
+        with tracing.trace_node("error_handling") as span:
+            result = error_handling(state)
+            _record_node_trace(span, result)
+            return result
 
     def final_response_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        return final_response(state, config, _settings=active_settings)
+        with tracing.trace_node("final_response") as span:
+            result = final_response(state, config, _settings=active_settings)
+            _record_node_trace(span, result)
+            return result
 
     workflow = StateGraph(AgentState)
     workflow.add_node("input_validation", input_validation_node)
     workflow.add_node("request_processing", request_processing_node)
     workflow.add_node("agent_execution", agent_execution)
-    workflow.add_node("tool_result_processing", tool_result_processing)
-    workflow.add_node("human_approval", human_approval)
-    workflow.add_node("error_handling", error_handling)
+    workflow.add_node("tool_result_processing", tool_result_processing_node)
+    workflow.add_node("human_approval", human_approval_node)
+    workflow.add_node("error_handling", error_handling_node)
     workflow.add_node("final_response", final_response_node)
 
     workflow.add_edge(START, "input_validation")
@@ -4152,13 +4230,146 @@ def run_graph(
         rag_top_k=rag_top_k,
         rag_auto_index=rag_auto_index,
     )
+    resolved_thread_id = config["configurable"]["thread_id"]
     payload: dict[str, Any] = {"user_request": user_request}
     if isinstance(session_id, str) and session_id.strip():
         payload["session_id"] = session_id.strip()
-    try:
-        return compiled.invoke(payload, config)
-    except Exception:
-        return _safe_run_failure_state(user_request, thread_id, session_id)
+    with tracing.trace_workflow(
+        "run_graph",
+        thread_id=resolved_thread_id,
+        workflow_name=WORKFLOW_NAME,
+        metadata={"entrypoint": "run_graph"},
+    ) as trace:
+        try:
+            result = compiled.invoke(payload, config)
+        except Exception:
+            trace.update(
+                execution_status="error",
+                error_code="workflow_invoke_failed",
+            )
+            return _safe_run_failure_state(user_request, thread_id, session_id)
+        trace.update(**tracing.summarize_workflow_result(result))
+        return result
+
+
+_DETERMINISTIC_NO_EXECUTION_OUTCOMES = frozenset(
+    {"rejected", "changes_requested", "invalid_approval"}
+)
+
+
+def _classify_resume_outcome(
+    result: Any,
+    pending_before: Any,
+    pending_after: Any,
+    exec_after: Any,
+) -> dict[str, Any]:
+    """Classify an approval resume as confirmed, deterministic or uncertain.
+
+    Rejections, change requests, invalid decisions and malformed pending
+    operations execute nothing deterministically, so they are never flagged
+    as uncertain. Only contradictory persistence states require reconciliation.
+    """
+    execution_uncertain = False
+    reconciliation_required = False
+    tracked_status = "completed"
+
+    def _record_outcome(record: Any) -> str | None:
+        if not isinstance(record, Mapping):
+            return None
+        outcome = record.get("outcome")
+        if isinstance(outcome, str) and outcome.strip():
+            return outcome.strip()
+        return None
+
+    def _verified(record: Any) -> bool:
+        return (
+            isinstance(record, Mapping)
+            and record.get("executed") is True
+            and record.get("ok") is True
+            and record.get("outcome") == "executed"
+        )
+
+    if pending_before is not None:
+        if pending_after is None:
+            if isinstance(exec_after, Mapping):
+                recorded_outcome = _record_outcome(exec_after)
+                if _verified(exec_after):
+                    tracked_status = "completed"
+                elif exec_after.get("executed") is True and exec_after.get("ok") is False:
+                    # Executed but failed (e.g. tool failure or simulated failure).
+                    tracked_status = "execution_failed"
+                elif (
+                    exec_after.get("executed") is False
+                    and recorded_outcome in _DETERMINISTIC_NO_EXECUTION_OUTCOMES
+                ):
+                    # Rejection / changes requested / invalid approval: settled
+                    # without execution and fully deterministic.
+                    tracked_status = recorded_outcome
+                else:
+                    execution_uncertain = True
+                    reconciliation_required = True
+                    tracked_status = "uncertain"
+            else:
+                # Pending cleared without an execution record. Deterministic
+                # error outcomes (e.g. malformed pending operation) are not
+                # uncertain; anything else is ambiguous.
+                error_code: str | None = None
+                raw_status: str | None = None
+                if isinstance(result, Mapping):
+                    error = result.get("error")
+                    if isinstance(error, Mapping):
+                        code = error.get("code")
+                        if isinstance(code, str) and code.strip():
+                            error_code = code.strip()
+                    status_value = result.get("execution_status")
+                    if isinstance(status_value, str) and status_value.strip():
+                        raw_status = status_value.strip()
+                if error_code in ("invalid_pending_operation", "no_pending_approval"):
+                    tracked_status = "error"
+                elif raw_status in ("error", "needs_approval"):
+                    tracked_status = raw_status
+                else:
+                    # A completed (or unknown) status without an execution
+                    # record cannot be verified, so reconciliation is needed.
+                    execution_uncertain = True
+                    reconciliation_required = True
+                    tracked_status = "uncertain"
+        else:
+            # Pending still present after resume. With no execution recorded
+            # this is expected (e.g. rejected unexecuted pending operation);
+            # an execution plus a lingering pending operation is contradictory.
+            if not isinstance(exec_after, Mapping) or exec_after.get("executed") is not True:
+                tracked_status = "needs_approval"
+            else:
+                execution_uncertain = True
+                reconciliation_required = True
+                tracked_status = "uncertain"
+    else:
+        # No pending operation existed before resume (e.g. repeated resume or
+        # a release request). Report the workflow status directly.
+        if isinstance(result, Mapping):
+            raw_status = result.get("execution_status")
+            if isinstance(raw_status, str) and raw_status.strip():
+                tracked_status = raw_status.strip()
+            elif result.get("__interrupt__") or result.get("pending_action"):
+                tracked_status = "awaiting_approval"
+            else:
+                final = result.get("final_response")
+                final_status = final.get("status") if isinstance(final, Mapping) else None
+                if final_status == "error":
+                    tracked_status = "error"
+                elif final_status or result.get("messages"):
+                    tracked_status = "completed"
+                else:
+                    tracked_status = "unknown"
+        else:
+            tracked_status = "unknown"
+
+    return {
+        "execution_uncertain": execution_uncertain,
+        "reconciliation_required": reconciliation_required,
+        "execution_status_tracked": tracked_status,
+    }
 
 
 def resume_approval(
@@ -4180,17 +4391,18 @@ def resume_approval(
     ``plant_manager`` approval bound to that exact pending operation executes
     it at most once; rejection, invalid or mismatched decisions execute nothing.
 
-    Uncertain outcomes (graph.invoke succeeds but checkpoint persistence may
-    have failed) are marked with ``execution_status="uncertain"`` and a
-    ``reconciliation_required`` flag, so callers can distinguish confirmed
-    success from unconfirmed success without blindly re-executing.
+    Deterministic outcomes (verified execution, failed execution, rejection,
+    change request or invalid decision) are returned with
+    ``execution_uncertain=False`` and ``reconciliation_required=False``.
+    Contradictory persistence states (e.g. an executed operation whose pending
+    record was not cleared) are marked with ``execution_uncertain=True``,
+    ``reconciliation_required=True`` and ``execution_status_tracked="uncertain"``
+    so callers can reconcile without blindly re-executing.
     """
-    import logging
     from collections.abc import Mapping as ABCMapping
 
-    logger = logging.getLogger(__name__)
-
     config = make_thread_config(thread_id)
+    resolved_thread_id = config["configurable"]["thread_id"]
 
     # Build payload the same way as before
     if isinstance(decision, ABCMapping):
@@ -4208,117 +4420,133 @@ def resume_approval(
     if not payload:
         payload = {"decision": None}
 
-    # --- Pre-invocation state snapshot (for uncertainty detection) ---
-    snapshot_before = graph.get_state(config) if hasattr(graph, "get_state") else None
-    values_before = (
-        snapshot_before.values if snapshot_before and hasattr(snapshot_before, "values") else {}
-    )
-    pending_before = values_before.get("pending_operation")
-    exec_before = values_before.get("operation_execution")
+    decision_value = payload.get("decision")
+    if isinstance(decision_value, str) and decision_value.strip() in (
+        "approved",
+        "rejected",
+        "changes_requested",
+    ):
+        decision_label = decision_value.strip()
+    else:
+        decision_label = "invalid"
 
-    # --- Invoke the graph ---
-    try:
-        result = graph.invoke(Command(resume=payload), config)
-    except Exception as exc:
-        logger.error("resume_approval invoke failed: %s", type(exc).__name__)
-        # Re-raise as a safe failure state; no uncertain outcome to report.
-        return _safe_run_failure_state("", thread_id, None)
+    with tracing.trace_workflow(
+        "resume_approval",
+        thread_id=resolved_thread_id,
+        workflow_name=WORKFLOW_NAME,
+        metadata={"entrypoint": "resume_approval", "decision": decision_label},
+    ) as trace:
+        trace.update(decision=decision_label)
 
-    # --- Post-invocation uncertainty analysis ---
-    snapshot_after = graph.get_state(config) if hasattr(graph, "get_state") else None
-    values_after = (
-        snapshot_after.values if snapshot_after and hasattr(snapshot_after, "values") else {}
-    )
-    pending_after = values_after.get("pending_operation")
-    exec_after = values_after.get("operation_execution")
+        # --- Pre-invocation state snapshot (for uncertainty detection) ---
+        snapshot_before = graph.get_state(config) if hasattr(graph, "get_state") else None
+        values_before = (
+            snapshot_before.values
+            if snapshot_before and hasattr(snapshot_before, "values")
+            else {}
+        )
+        pending_before = values_before.get("pending_operation")
+        exec_before = values_before.get("operation_execution")
 
-    # Determine outcome classification
-    execution_uncertain = False
-    execution_status = "completed"
+        # --- Invoke the graph ---
+        try:
+            result = graph.invoke(Command(resume=payload), config)
+        except Exception as exc:
+            logger.error("resume_approval invoke failed: %s", type(exc).__name__)
+            # Return a safe failure state; no uncertain outcome to report.
+            trace.update(
+                execution_status="error",
+                error_code="resume_invoke_failed",
+            )
+            return _safe_run_failure_state("", thread_id, None)
 
-    # Helper: check if an execution record means the operation was verified succeeded
-    def _is_verified(exec_rec: dict | None) -> bool:
-        if not exec_rec:
-            return False
-        return (
-            exec_rec.get("executed") is True
-            and exec_rec.get("ok") is True
-            and exec_rec.get("outcome") == "executed"
+        # --- Post-invocation uncertainty analysis ---
+        snapshot_after = graph.get_state(config) if hasattr(graph, "get_state") else None
+        values_after = (
+            snapshot_after.values
+            if snapshot_after and hasattr(snapshot_after, "values")
+            else {}
+        )
+        pending_after = values_after.get("pending_operation")
+        exec_after = values_after.get("operation_execution")
+
+        classification = _classify_resume_outcome(
+            result, pending_before, pending_after, exec_after
+        )
+        execution_uncertain = bool(classification["execution_uncertain"])
+        reconciliation_required = bool(classification["reconciliation_required"])
+        tracked_status = classification["execution_status_tracked"]
+
+        summary = tracing.summarize_workflow_result(result)
+        trace.update(
+            **summary,
+            execution_uncertain=execution_uncertain,
+            reconciliation_required=reconciliation_required,
+            execution_status_tracked=tracked_status,
         )
 
-    # Case analysis: what changed from before to after?
-    if pending_before is not None and pending_after is None and exec_after is not None:
-        # Pending was cleared and an execution record now exists.
-        if _is_verified(exec_after):
-            execution_status = "completed"
-        elif exec_after.get("executed") is True and exec_after.get("ok") is False:
-            # Executed but failed (e.g. payment tool returned ok=False).
-            execution_status = "execution_failed"
+        # Build enhanced metadata that callers can use for reconciliation.
+        # We attach this to the result's execution_metadata if possible.
+        if hasattr(result, "execution_metadata") and isinstance(
+            result.execution_metadata, dict
+        ):
+            result.execution_metadata.update(
+                {
+                    "execution_uncertain": execution_uncertain,
+                    "reconciliation_required": reconciliation_required,
+                    "execution_status_tracked": tracked_status,
+                    "pending_before_operation_id": (
+                        pending_before.get("operation_id")
+                        if isinstance(pending_before, Mapping)
+                        else None
+                    ),
+                    "pending_after_operation_id": (
+                        pending_after.get("operation_id")
+                        if isinstance(pending_after, Mapping)
+                        else None
+                    ),
+                    "operation_execution_before": (
+                        {k: v for k, v in exec_before.items()}
+                        if isinstance(exec_before, Mapping)
+                        else None
+                    ),
+                    "operation_execution_after": (
+                        {k: v for k, v in exec_after.items()}
+                        if isinstance(exec_after, Mapping)
+                        else None
+                    ),
+                }
+            )
         else:
-            # Execution record exists but outcome is ambiguous.
-            execution_uncertain = True
-            execution_status = "completed"
-    elif pending_after is not None and pending_before is not None:
-        # Pending still present after resume.
-        # This can happen if the decision was rejected/changes_requested,
-        # or if checkpoint persistence did not clear the pending operation.
-        if exec_after is None or not exec_after.get("executed", False):
-            # No execution recorded — expected for rejection.
-            execution_status = "needs_approval"
-        else:
-            # Execution recorded but pending still there — uncertain.
-            execution_uncertain = True
-            execution_status = "completed"
-    elif pending_before is None:
-        # No pending operation before resume; this is a new request path.
-        execution_status = "completed" if result.get("execution_status") != "error" else "error"
-
-    # Build enhanced metadata that callers can use for reconciliation.
-    # We attach this to the result's execution_metadata if possible.
-    if hasattr(result, "execution_metadata") and isinstance(result.execution_metadata, dict):
-        result.execution_metadata.update(
-            {
+            # If the result doesn't have execution_metadata, add a summary.
+            result = {
+                **result,
                 "execution_uncertain": execution_uncertain,
-                "execution_status_tracked": execution_status,
+                "reconciliation_required": reconciliation_required,
+                "execution_status_tracked": tracked_status,
                 "pending_before_operation_id": (
-                    pending_before.get("operation_id") if isinstance(pending_before, dict) else None
+                    pending_before.get("operation_id")
+                    if isinstance(pending_before, Mapping)
+                    else None
                 ),
                 "pending_after_operation_id": (
-                    pending_after.get("operation_id") if isinstance(pending_after, dict) else None
+                    pending_after.get("operation_id")
+                    if isinstance(pending_after, Mapping)
+                    else None
                 ),
                 "operation_execution_before": (
                     {k: v for k, v in exec_before.items()}
-                    if isinstance(exec_before, dict)
+                    if isinstance(exec_before, Mapping)
                     else None
                 ),
                 "operation_execution_after": (
                     {k: v for k, v in exec_after.items()}
-                    if isinstance(exec_after, dict)
+                    if isinstance(exec_after, Mapping)
                     else None
                 ),
             }
-        )
-    else:
-        # If the result doesn't have execution_metadata, add a summary.
-        result = {
-            **result,
-            "execution_uncertain": execution_uncertain,
-            "execution_status_tracked": execution_status,
-            "pending_before_operation_id": (
-                pending_before.get("operation_id") if isinstance(pending_before, dict) else None
-            ),
-            "pending_after_operation_id": (
-                pending_after.get("operation_id") if isinstance(pending_after, dict) else None
-            ),
-            "operation_execution_before": (
-                {k: v for k, v in exec_before.items()} if isinstance(exec_before, dict) else None
-            ),
-            "operation_execution_after": (
-                {k: v for k, v in exec_after.items()} if isinstance(exec_after, dict) else None
-            ),
-        }
 
-    return result
+        return result
 
 
 __all__ = [

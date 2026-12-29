@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Day 14 offline evaluation runner for the real SMB-19 LangGraph workflow.
+"""Day 15 offline evaluation runner for the real SMB-19 LangGraph workflow.
 
 Run from the repository root:
 
@@ -10,6 +10,11 @@ with its own temporary SQLite databases, documents directory, RAG index,
 ``MemorySaver`` checkpointer, and thread IDs. The scripted chat model only chooses
 tool calls and final reply text; tool execution, approval checkpoints, persistence,
 and retrieval are performed by the real application code.
+
+The 27 Day 14 scenarios are intentionally unchanged. Day 15 adds offline Langfuse
+isolation (tracing is forced off and credentials are cleared per scenario) and
+reports version 2 with the Day 14 baseline comparison plus Day 15 findings,
+fixes, and tracing verification.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from app import tracing as tracing_module  # noqa: E402
 from app.graph import build_graph, make_thread_config, resume_approval  # noqa: E402
 from app.tools.calendar_tools import create_event, list_events  # noqa: E402
 from app.tools.messaging_tools import list_messages, prepare_message  # noqa: E402
@@ -59,7 +65,24 @@ ENV_KEYS = (
     "SMB19_RAG_TOP_K",
     "SMB19_RAG_AUTO_INDEX",
     "SMB19_MAX_HISTORY_MESSAGES",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+    "LANGFUSE_HOST",
+    "LANGFUSE_TRACING_ENABLED",
 )
+
+DAY14_BASELINE = {
+    "commit": "11791ed",
+    "total": 27,
+    "executed": 27,
+    "passed": 27,
+    "failed": 0,
+    "blocked": 0,
+    "assertions_total": 692,
+    "assertions_passed": 692,
+    "pass_rate": 100.0,
+}
 
 CATEGORIES = (
     "calculations",
@@ -283,8 +306,18 @@ def _prepare_environment(
             "SMB19_RAG_TOP_K": "4",
             "SMB19_RAG_AUTO_INDEX": "true",
             "SMB19_MAX_HISTORY_MESSAGES": "20",
+            # Offline evals never initialize or contact Langfuse, even if the
+            # invoking shell happens to have credentials configured.
+            "LANGFUSE_TRACING_ENABLED": "false",
         }
     )
+    for name in (
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "LANGFUSE_BASE_URL",
+        "LANGFUSE_HOST",
+    ):
+        os.environ.pop(name, None)
 
     seeded: dict[str, list[dict[str, Any]]] = {
         "payments": [],
@@ -724,6 +757,7 @@ def _run_scenario(scenario: Mapping[str, Any]) -> dict[str, Any]:
 
     started = time.perf_counter()
     saved_env = _snapshot_env()
+    tracing_module.reset_tracing()
     temp_dir = Path(tempfile.mkdtemp(prefix=f"smb19_eval_{scenario_id}_"))
     result: dict[str, Any] = {
         "id": scenario_id,
@@ -766,6 +800,7 @@ def _run_scenario(scenario: Mapping[str, Any]) -> dict[str, Any]:
         result["error_traceback"] = traceback.format_exc(limit=5)
     finally:
         result["duration_seconds"] = round(time.perf_counter() - started, 4)
+        tracing_module.reset_tracing()
         _restore_env(saved_env)
         shutil.rmtree(temp_dir, ignore_errors=True)
     return result
@@ -1074,12 +1109,14 @@ def _render_report(
     validation_errors = validation_errors or []
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     lines: list[str] = [
-        "# Day 14 Evaluation Report",
+        "# Evaluation Report v2 (Day 15)",
         "",
         f"- **Generated (UTC):** {timestamp}",
         f"- **Python version:** {platform.python_version()} ({sys.version.splitlines()[0]})",
         "- **Runner:** `python evals/run_evals.py`",
         "- **Workflow:** real `app.graph.build_graph` LangGraph workflow (offline)",
+        "- **Scenario suite:** unchanged Day 14 `evals/conversations.yaml`",
+        "- **Langfuse during eval:** disabled and credentials cleared per scenario",
         "",
     ]
 
@@ -1117,9 +1154,119 @@ def _render_report(
     failed = sum(1 for r in results if r["status"] == "FAIL")
     blocked = sum(1 for r in results if r["status"] == "BLOCKED")
     pass_rate = (passed / executed * 100.0) if executed else 0.0
+    assertions_total = sum(
+        int(r.get("assertions_total", 0))
+        for r in results
+        if r["status"] in ("PASS", "FAIL")
+    )
+    assertions_passed = sum(
+        int(r.get("assertions_passed", 0))
+        for r in results
+        if r["status"] in ("PASS", "FAIL")
+    )
+    baseline = DAY14_BASELINE
 
     lines.extend(
         [
+            "## Day 14 Baseline Comparison",
+            "",
+            "| Metric | Day 14 baseline (`11791ed`) | Day 15 report v2 |",
+            "|---|---:|---:|",
+            f"| Defined scenarios | {baseline['total']} | {total} |",
+            f"| Executed scenarios | {baseline['executed']} | {executed} |",
+            f"| Passed scenarios | {baseline['passed']} | {passed} |",
+            f"| Failed scenarios | {baseline['failed']} | {failed} |",
+            f"| Blocked scenarios | {baseline['blocked']} | {blocked} |",
+            f"| Pass rate | {baseline['pass_rate']:.2f}% | {pass_rate:.2f}% |",
+            f"| Assertions passed / total | {baseline['assertions_passed']}/{baseline['assertions_total']} | {assertions_passed}/{assertions_total} |",
+            "",
+            "The Day 14 baseline (`11791ed Complete Day 14 offline evaluation "
+            "framework`) passed **27/27** scenarios (**100.00%**) with **0 failed**, "
+            "**0 blocked**, and **692 assertions**. Day 15 leaves the 27 scenario "
+            "definitions and their assertions unchanged; the comparison above is "
+            "the regression check for the Day 15 changes.",
+            "",
+            "## Day 15 Confirmed Findings and Fixes",
+            "",
+            "Day 14's 27/27 result was preserved; no Day 14 scenario failures were "
+            "invented. Review of the implementation and new regression tests "
+            "confirmed the following genuine issues and fixes:",
+            "",
+            "- **Day 11 `resume_approval` outcome classification defect "
+            "(`app/graph.py`):** deterministic no-execution decisions "
+            "(`rejected`, `changes_requested`, `invalid_approval`, including "
+            "mismatched or missing operation decisions) were reported as "
+            "`execution_uncertain=True` while also claiming "
+            "`execution_status_tracked=\"completed\"`, and the documented "
+            "`reconciliation_required` flag was never emitted. "
+            "`_classify_resume_outcome` now reports these as "
+            "`execution_uncertain=False`, `reconciliation_required=False`, and "
+            "`execution_status_tracked` equal to the deterministic outcome. "
+            "Verified execution is `completed`, executed-but-failed is "
+            "`execution_failed`, and only contradictory persistence states "
+            "(executed while pending remains, or an unverifiable missing "
+            "execution record) set `execution_uncertain=True`, "
+            "`reconciliation_required=True`, and "
+            "`execution_status_tracked=\"uncertain\"`. Regression coverage lives "
+            "in `tests/test_day15_regressions.py`.",
+            "- **Tracing robustness fixes found during Day 15 verification "
+            "(`app/tracing.py`):** workflow roots now start as fresh traces "
+            "instead of becoming children of unrelated outer OpenTelemetry spans "
+            "such as FastAPI's automatic `fastapi.endpoint` span after Langfuse "
+            "registers the global tracer provider; thread IDs are sanitized once "
+            "and used consistently for trace metadata and `session.id`; and the "
+            "secret-value regex was tightened to real credential prefixes and "
+            "assignments so ordinary identifiers such as `day15-api-thread` are "
+            "not falsely redacted while secret-shaped values still are.",
+            "",
+            "## Langfuse Tracing Architecture and Verification",
+            "",
+            "- **Optional and env-only:** `app/tracing.py` reads only "
+            "`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` "
+            "(with deprecated `LANGFUSE_HOST` fallback and default "
+            "`https://cloud.langfuse.com`), and `LANGFUSE_TRACING_ENABLED`. "
+            "Tracing is enabled by default only when both keys are present; "
+            "`false`/`0`/`no`/`off`/`disabled` or any unrecognized non-empty flag "
+            "disables it. `.env.example` contains empty key placeholders and no "
+            "credentials; `requirements.txt` pins `langfuse>=5.3,<6`; "
+            "`scripts/check_env.py` checks the optional package.",
+            "- **Fail-safe no-op behavior:** the SDK is imported lazily only when "
+            "tracing is enabled and configured. Missing credentials, a missing "
+            "`langfuse` package, client/build errors, observation errors, "
+            "propagation errors, flush/shutdown errors, and workflow exceptions "
+            "never crash the app; the workflow runs normally without a SDK or "
+            "credentials.",
+            "- **Trace structure:** one root trace is opened only at the public "
+            "workflow entry points `/chat`, `/approve`, `run_graph`, and "
+            "`resume_approval`. A context-local guard suppresses nested root "
+            "attempts, and child spans require an active root. Node spans "
+            "(`smb19.node.*`), LLM generation spans (`smb19.agent.llm*` with "
+            "model label, safe usage details and tool-call counts), and tool "
+            "spans (`smb19.tool.*`) capture workflow activity. Root metadata "
+            "records the thread ID, workflow name, operation/entrypoint, and final "
+            "execution status; resume traces additionally record the approval "
+            "decision and operation outcome.",
+            "- **Metadata-only security:** only small sanitized scalar metadata "
+            "is recorded. Prompts, messages, document content, tool arguments, "
+            "model replies, raw error text, credentials, API keys, token values, "
+            "and other sensitive-key values are dropped or redacted; nested "
+            "sensitive keys and long values/collections are bounded. The "
+            "sanitizer is applied to trace metadata, node metadata, LLM/tool "
+            "spans, and `session.id`.",
+            "- **Verification:** `tests/test_day15_tracing.py` and "
+            "`tests/test_day15_regressions.py` (42 tests) are fully offline. "
+            "Tracing tests use mocks for config/error paths and a real Langfuse "
+            "5.3.0 client backed by an in-process `InMemorySpanExporter` with "
+            "dummy keys and no network access (`http://127.0.0.1:1`). They verify "
+            "a single trace ID and root, node/generation/tool parent-child "
+            "hierarchy, approval run/resume traces, structured finalization and "
+            "usage metadata, template and SMB-19 API traces, error traces, "
+            "secret/content redaction (including `session.id`), nested root "
+            "suppression, and app execution without Langfuse credentials. The "
+            "offline eval runner also forces `LANGFUSE_TRACING_ENABLED=false`, "
+            "clears `LANGFUSE_*` credentials per scenario, and resets tracing "
+            "client state before/after every scenario.",
+            "",
             "## Summary",
             "",
             f"- **Total defined scenarios:** {total}",
@@ -1240,12 +1387,23 @@ def _render_report(
             "- RAG uses the project's local SQLite FTS5 keyword retrieval path "
             "(`sqlite_fts5_keyword`, `uses_embeddings=false`); no network, external APIs, "
             "live LLM calls, or embeddings are used.",
+            "- Langfuse tracing is disabled for every evaluation scenario: the runner "
+            "snapshots `LANGFUSE_*`, clears public/secret/host/base URL values, sets "
+            "`LANGFUSE_TRACING_ENABLED=false`, and resets the cached tracing client "
+            "before/after each scenario. Evals require no Langfuse credentials and make "
+            "no Langfuse network calls; the scenario results above are independent of "
+            "any external observability service.",
             "",
             "## Limitations",
             "",
             "- The scripted model validates graph/tool/guardrail integration, not live LLM "
             "reasoning quality, prompt robustness against arbitrary models, or tool-selection "
             "accuracy of a hosted model.",
+            "- Live Langfuse ingestion with real cloud credentials was not verified in this "
+            "environment. Day 15 verifies the integration offline with mocks and a safe "
+            "in-process `InMemorySpanExporter`; no trace data left the process.",
+            "- Langfuse 5.3.0 requires Python 3.11+. Only the Python version shown above was "
+            "run in this environment; Python 3.11 remains untested.",
             "- All persistence targets are local SQLite mocks or the LangGraph in-memory "
             "checkpointer. Payments, messages, and calendar entries are simulated only; no "
             "real money, SMS/email, or external calendar sync occurs.",

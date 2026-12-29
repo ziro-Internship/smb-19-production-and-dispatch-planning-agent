@@ -12,6 +12,134 @@ scenario has structured assertions; a scenario with no assertions is rejected
 during validation. The runner still supports `status: blocked` with a required
 `blocked_reason`, and excludes blocked scenarios from the pass-rate denominator.
 
+## Day 15 Update
+
+### Day 14 Baseline
+
+Day 14 was completed at commit `11791ed` (`Complete Day 14 offline evaluation
+framework`). The recorded baseline was:
+
+- **27/27** executable scenarios passed (**100.00%**)
+- **0 failed**, **0 blocked**
+- **692 assertions** passed
+- Python 3.12.10 (Python 3.11 untested)
+
+Day 15 keeps `evals/conversations.yaml` unchanged. The Day 15 report is
+**Evaluation Report v2** in `evals/report.md` and includes a side-by-side Day 14
+baseline comparison, the current 27-scenario results, and the Day 15 findings,
+fixes, and tracing verification. No Day 14 tests or scenarios were removed and
+no baseline failures were invented.
+
+### What Changed in Day 15
+
+- Added optional, env-only Langfuse tracing in `app/tracing.py`, integrated
+  into the graph nodes, public graph entry points, LLM/tool calls, and API
+  endpoints. The app still runs with no Langfuse credentials or SDK.
+- Added offline tracing tests (`tests/test_day15_tracing.py`) and regression
+  tests for a confirmed Day 11 approval classification defect
+  (`tests/test_day15_regressions.py`).
+- Updated `tests/conftest.py` to clear `LANGFUSE_*` variables and reset tracing
+  state around every test.
+- Updated `evals/run_evals.py` to force tracing off and clear Langfuse
+  credentials per scenario, snapshot/restore the Langfuse env keys, and render
+  Evaluation Report v2.
+- Added `langfuse>=5.3,<6` to `requirements.txt`, empty Langfuse placeholders
+  to `.env.example`, and an optional `langfuse` package check in
+  `scripts/check_env.py`.
+
+### Confirmed Day 15 Findings and Fixes
+
+- **Confirmed Day 11 defect in `resume_approval` (`app/graph.py`):**
+  deterministic no-execution outcomes (`rejected`, `changes_requested`,
+  `invalid_approval`, including missing/mismatched operation decisions) were
+  reported with `execution_uncertain=True` and
+  `execution_status_tracked="completed"`, while the documented
+  `reconciliation_required` flag was never emitted. The new
+  `_classify_resume_outcome` classifies deterministic outcomes with
+  `execution_uncertain=False`, `reconciliation_required=False`, and a matching
+  `execution_status_tracked` value. Verified execution is `completed`,
+  executed-but-failed is `execution_failed`, and true contradictory persistence
+  states set `execution_uncertain=True`, `reconciliation_required=True`, and
+  `execution_status_tracked="uncertain"`. Covered by
+  `tests/test_day15_regressions.py`.
+- **Tracing robustness fixes found during verification (`app/tracing.py`):**
+  workflow roots start as fresh traces even when an outer OpenTelemetry span
+  exists (for example FastAPI's automatic `fastapi.endpoint` span after
+  Langfuse registers the global tracer provider), preventing accidental nested
+  roots; thread IDs are sanitized once and used consistently for trace metadata
+  and `session.id`; and the secret-value regex was tightened to real credential
+  prefixes/assignments so ordinary identifiers such as `day15-api-thread` are
+  not over-redacted.
+
+### Langfuse Tracing Architecture
+
+- `app/tracing.py` is a small fail-safe adapter. It imports the SDK lazily and
+  caches the client by credential signature.
+- **Root traces** are opened only at public workflow entry points: `/chat`,
+  `/approve`, `run_graph`, and `resume_approval`. A context-local guard allows
+  only one root trace per workflow run and ignores nested root attempts.
+- **Child spans** are emitted only while a root is active: graph nodes
+  (`smb19.node.*`), LLM generations (`smb19.agent.llm` and structured
+  finalization, with safe model/usage/tool-call metadata), and tool executions
+  (`smb19.tool.*`, including the approved pending-operation execution).
+- Trace metadata includes `thread_id`, workflow name, operation/entrypoint, and
+  final `execution_status` (`completed`, `awaiting_approval`, `error`, etc.).
+  Approval resume traces also record the decision and operation outcome fields.
+- Traces are flushed on request/client shutdown paths safely; any SDK or
+  Langfuse failure is swallowed and degrades to a no-op.
+
+### Setup and Configuration
+
+Tracing is configured only through environment variables (see `.env.example`):
+
+```dotenv
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+LANGFUSE_TRACING_ENABLED=
+```
+
+- `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are required to enable
+  tracing; leave them empty to keep tracing disabled.
+- `LANGFUSE_BASE_URL` defaults to `https://cloud.langfuse.com`; deprecated
+  `LANGFUSE_HOST` is accepted as a fallback when `LANGFUSE_BASE_URL` is unset.
+- `LANGFUSE_TRACING_ENABLED` is optional: when both keys are present tracing is
+  enabled by default. `false`, `0`, `no`, `off`, `disabled`, or any
+  unrecognized non-empty value disables it.
+- Install the SDK from `requirements.txt` (`langfuse>=5.3,<6`, Python 3.11+).
+  If the package is missing or credentials are absent, the application runs
+  normally without tracing.
+
+### Security and Privacy
+
+- Only sanitized metadata is attached to spans/traces. Prompts, messages,
+  document content, tool arguments, model replies, raw error text, API keys,
+  tokens, passwords, authorization headers, and credential-shaped values are
+  dropped or redacted.
+- Sensitive-looking metadata keys are removed, nested maps are filtered, scalar
+  strings are truncated, and collections are bounded. The same sanitizer is
+  applied to metadata and to `session.id`/thread IDs.
+- No real Langfuse credentials are stored in the repository; `.env.example`
+  keeps key values empty. Logs and spans do not include the public/secret keys.
+- Offline evals and the test suite never contact Langfuse: the eval runner
+  disables tracing and clears credentials for every scenario, and tests use
+  mocks or an in-process `InMemorySpanExporter` with dummy keys.
+
+### Day 15 Verification and Limitations
+
+- `python -m pytest -q` covers the Day 1–14 suite plus Day 15 tracing and
+  regression tests. Real-SDK verification uses `langfuse` 5.3.0 with an
+  in-process `InMemorySpanExporter` and dummy keys pointed at an unreachable
+  local URL (`http://127.0.0.1:1`), so no trace data leaves the process.
+- Verified: disabled/no-credential/missing-SDK no-op behavior, failure
+  swallowing, nested root suppression, single trace ID per workflow run,
+  root/node/generation/tool parent-child relationships, approval run/resume and
+  template/SMB-19 API traces, error traces, usage/finalization metadata, and
+  secret/content redaction including thread IDs.
+- Not verified: live external Langfuse ingestion with real credentials (none
+  are available in this environment). Only Python 3.12.10 was run; Python 3.11
+  support is declared by the SDK constraint but remains untested here.
+
 ## Why the Real Graph Matters
 
 The legacy runner imported `build_template_graph()` and `OfflineLLM`, used only
@@ -251,22 +379,26 @@ still write `evals/report.md` (with the validation errors) and exit non-zero.
 Otherwise it executes every executable scenario, isolates scenario exceptions,
 and always regenerates `evals/report.md`.
 
-Report contents:
+Report contents (Evaluation Report v2):
 
-- Execution timestamp (UTC) and Python version.
+- Execution timestamp (UTC), Python version, and unchanged scenario-suite note.
+- Day 14 baseline comparison (`11791ed`: 27/27 passed, 0 failed, 0 blocked,
+  692 assertions) against current results.
+- Day 15 confirmed findings/fixes and Langfuse architecture/verification.
 - Total defined, executed, passed, failed, and blocked counts.
 - `pass_rate = passed / executed * 100`, with blocked scenarios excluded from
-  the denominator.
+  the denominator, plus assertion pass counts.
 - Per-category and per-scenario results tables with assertion counts.
 - Detailed failure reasons, including the exact assertion path/check, expected
   value, actual value, or exception traceback when failures occur.
 - Blocked scenario reasons.
-- Offline methodology and limitations.
+- Offline methodology (including forced-off Langfuse isolation) and limitations.
 
 The runner exits `0` when there are no failed executable scenarios (blocked
 scenarios alone do not fail the run) and `1` for validation errors or any failed
-scenario. The current `evals/report.md` is generated by the runner and records
-**27/27 passed (100.00%), 0 failed, 0 blocked** on Python 3.12.10.
+scenario. The current `evals/report.md` is generated by the runner as
+**Evaluation Report v2** and records **27/27 passed (100.00%), 0 failed,
+0 blocked** on Python 3.12.10.
 
 ## What These Evals Prove
 
