@@ -1,7 +1,40 @@
+name: smb19-agent
+
 services:
   agent:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: smb19-agent:local
+    init: true
     ports:
-      - "8000:8000"
-    env_file: .env
+      - "${SMB19_HOST_PORT:-8000}:8000"
+    # .env is optional: without it the app runs in offline template mode and
+    # Langfuse tracing stays disabled. Never commit .env or put secrets here.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Keep all persistent state inside the named volume even if .env sets paths.
+      SMB19_DB_PATH: /app/data/smb19.db
+      SMB19_TOOLS_DB_PATH: /app/data/smb19_tools.db
+      SMB19_RAG_DB_PATH: /app/data/rag_index.db
+      SMB19_DOCUMENTS_DIR: /app/data/documents
+    volumes:
+      - smb19_data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4); sys.exit(0 if r.status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  smb19_data:
+    name: smb19_agent_data

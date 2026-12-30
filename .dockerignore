@@ -1,0 +1,52 @@
+# SMB-19 Docker build context exclusions.
+# Required runtime resources (app/, data CSVs, data/generation_manifest.json,
+# data/documents/, requirements.txt, scripts) are intentionally NOT excluded.
+
+# Version control and editor metadata
+.git
+.gitignore
+.gitattributes
+.github
+.idea
+.vscode
+**/*.swp
+
+# Virtual environments and Python/tool caches
+.venv
+venv
+env
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+**/.pytest_cache
+.mypy_cache
+**/.mypy_cache
+.ruff_cache
+**/.ruff_cache
+.coverage
+**/.coverage
+htmlcov
+**/htmlcov
+
+# Local secrets / environment files (never baked into the image)
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Local SQLite databases, journals and generated runtime state
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.log
+logs
+tmp
+.tmp
+
+# Development, test and documentation artifacts not needed at runtime
+tests
+evals
+*.md

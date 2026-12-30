@@ -236,6 +236,7 @@ smb-19-production-and-dispatch-planning-agent/
 │   └── run_evals.py              Eval runner
 ├── scripts/
 │   ├── check_env.py              Day 1 environment checker
+│   ├── docker_entrypoint.py      Day 16 container entrypoint (init DB, then exec Uvicorn)
 │   ├── generate_data.py          Day 4 synthetic data generator
 │   ├── init_db.py                Day 6 SQLite initializer (CSV -> SQLite)
 │   └── validate_data.py          Day 4 dataset validator
@@ -259,13 +260,15 @@ smb-19-production-and-dispatch-planning-agent/
 │   ├── test_day10_integration.py Day 10 graph/API integration (memory + conditional RAG + approval)
 │   ├── test_day11_guardrails.py  Day 11 approval, calculation, validation and security guardrail tests
 │   ├── test_day12_web_chat.py    Day 12 Web Chat page, API integration, thread isolation and approval tests
+│   ├── test_docker_config.py     Day 16 Dockerfile, Compose, .dockerignore and entrypoint tests
 │   ├── test_environment.py       Day 1 environment checks
 │   ├── test_graph.py             Graph tests
 │   └── test_tools.py             Tool tests
+├── .dockerignore                 Excludes Git/venv/caches/.env/local DBs from the image build context
 ├── .env.example                  Placeholder configuration (no secrets)
 ├── .gitignore                    Excludes .env, .venv, caches, media, local DB files
-├── Dockerfile
-├── docker-compose.yml
+├── Dockerfile                    Day 16 non-root Python 3.12 container image (Uvicorn app.api:app)
+├── docker-compose.yml            Day 16 app service with named data volume and health check
 ├── requirements.txt
 ├── README.md                     This file
 ├── PROBLEM.md                    Day 2: users, problems, scope, user stories
@@ -1570,14 +1573,239 @@ the Day 6-11 layers):
 python evals/run_evals.py
 ```
 
-### Docker (template)
+### Docker deployment (Day 16)
+
+The repository includes a production-conscious Docker setup for the existing
+FastAPI app (`app.api:app`). It runs as the unprivileged `appuser` (UID/GID
+10001), serves Uvicorn on port `8000`, and keeps all runtime data under
+`/app/data`.
+
+**Files**
+
+- `Dockerfile` - `python:3.12.10-slim-bookworm`, dependencies installed before
+  app code, non-root user, `HEALTHCHECK` on `/health`, `SIGTERM` graceful
+  shutdown, default command
+  `uvicorn app.api:app --host 0.0.0.0 --port 8000`.
+- `docker-compose.yml` - `agent` service, host port `8000` (override with
+  `SMB19_HOST_PORT`), optional `.env` (`required: false`), named volume
+  `smb19_agent_data:/app/data`, health check, `restart: unless-stopped`.
+- `.dockerignore` - excludes `.git`, `.venv`, `venv`, `__pycache__`,
+  `.pytest_cache`, `.env*`, local `*.db`/SQLite files, tests, evals and root
+  docs. Required runtime files (`app/`, `data/*.csv`,
+  `data/generation_manifest.json`, `data/documents/`, `scripts/`) stay in the
+  build context.
+- `scripts/docker_entrypoint.py` - builds `data/smb19.db` from the CSV fixtures
+  on first start only (existing databases are never overwritten), then `exec`s
+  Uvicorn so `SIGTERM` reaches it directly.
+
+**Prerequisites (Windows PowerShell)**
+
+- Docker Desktop for Windows with Docker Compose v2.24 or newer (the compose
+  file uses `env_file: required: false` and the Compose Spec `name` field), or
+  Docker Engine + Compose plugin on Linux.
+- Docker Desktop must be running (`docker info` should succeed).
+- No host Python environment is needed to run the container.
+
+**1. Optional: configure environment variables**
+
+The image and Compose setup work without any credentials: with `LLM_MODEL`
+empty, `app.api` runs the offline template graph and Langfuse tracing stays
+disabled. `.env` is **not** baked into the image.
 
 ```powershell
-docker compose up --build
+# Optional: create a local, untracked .env from the placeholders
+Copy-Item .env.example .env
+# Edit .env to set LLM_MODEL / provider key / Langfuse keys if needed
 ```
 
-The Docker setup is inherited from the template and has not been validated for
-SMB-19 yet.
+The Compose file overrides the persistence paths so data always stays inside
+the mounted volume:
+
+| Variable | Value inside the container |
+| --- | --- |
+| `SMB19_DB_PATH` | `/app/data/smb19.db` |
+| `SMB19_TOOLS_DB_PATH` | `/app/data/smb19_tools.db` |
+| `SMB19_RAG_DB_PATH` | `/app/data/rag_index.db` |
+| `SMB19_DOCUMENTS_DIR` | `/app/data/documents` |
+
+Optional variables from `.env` (`LLM_MODEL`, `LLM_TEMPERATURE`,
+`GOOGLE_API_KEY`/`OPENAI_API_KEY`/`GROQ_API_KEY`, `LANGFUSE_*`,
+`SMB19_RAG_*`, `SMB19_MAX_HISTORY_MESSAGES`) are passed through by Compose
+when `.env` exists. Keep secrets in `.env` only; never add them to
+`docker-compose.yml` or commit `.env`.
+
+**2. Build the image**
+
+```powershell
+docker build -t smb19-agent:local .
+```
+
+**3. Start with Docker Compose**
+
+```powershell
+docker compose up -d --build
+docker compose ps
+docker compose logs -f agent
+```
+
+Check the app from PowerShell:
+
+```powershell
+curl.exe http://localhost:8000/health
+# {"ok":true}
+```
+
+Open the Web Chat at `http://localhost:8000/` (or `/chat`), API docs at
+`http://localhost:8000/docs`, and OpenAPI JSON at
+`http://localhost:8000/openapi.json`. If port `8000` is already in use, set
+`SMB19_HOST_PORT` in `.env` (or `$env:SMB19_HOST_PORT = "8080"`) before
+`docker compose up`.
+
+**4. Stop, restart and recreate**
+
+```powershell
+docker compose restart agent        # restart container; data volume is kept
+docker compose stop                 # stop without removing the container
+docker compose up -d --build        # rebuild/recreate after code changes; data survives
+docker compose down                 # remove container/network; named volume is kept
+docker compose down -v              # DESTRUCTIVE: also deletes smb19_agent_data
+```
+
+**Persistence**
+
+All persistent state is in the named volume `smb19_agent_data` mounted at
+`/app/data` (Docker seeds a new volume from the image's `/app/data`, owned by
+`appuser`):
+
+- `smb19.db` - read-only manufacturing database, initialized once from the 20
+  CSV fixtures by the entrypoint (`docker compose exec agent python scripts/init_db.py --force`
+  rebuilds it).
+- `smb19_tools.db` - mutable local mock tools store (messages, payments,
+  calendar events, document metadata).
+- `rag_index.db` - local SQLite FTS5 RAG index (auto-ingested from
+  `data/documents/` on first retrieval; `SMB19_RAG_AUTO_INDEX` default `true`).
+- `documents/` - the four fictional source documents used by RAG and document
+  tools. To add a document to a running container:
+  `docker compose cp .\data\documents\. agent:/app/data/documents/`.
+
+Named volumes are recommended. With a host bind mount (e.g.
+`./data:/app/data`), make sure the host directory is writable by UID/GID
+`10001` (on Windows Docker Desktop bind mounts are supported; on Linux run
+`sudo chown -R 10001:10001 ./data`). On first start the entrypoint creates a
+missing `smb19.db`; a missing `data/documents/` directory yields no RAG
+documents, so copy the documents into a bind-mounted directory yourself.
+
+**Health check**
+
+- Endpoint: `GET /health` returns `{"ok": true}`.
+- The Dockerfile `HEALTHCHECK` and Compose `healthcheck` call
+  `http://127.0.0.1:8000/health` from inside the container every 30 seconds
+  (5 second timeout, 3 retries, 15 second start period). `docker compose ps`
+  shows `healthy` once it passes.
+
+**Deploying to a demo server**
+
+Managed options and their persistence requirements (checked against provider
+docs for Day 16):
+
+- **Render (recommended managed option for a persistent demo):** create a
+  Render Web Service from this GitHub repo, choose the **Docker** runtime (the
+  root `Dockerfile` is detected automatically), set the health check path to
+  `/health`, and set environment variable `PORT=8000` (Render's default
+  forwarded port is `10000`). Attach a persistent disk mounted at `/app/data`.
+  Render free web services have an ephemeral filesystem and cannot attach
+  persistent disks, so a paid instance type is required if SQLite data must
+  survive restarts/redeploys. Confirm the mounted disk is writable by container
+  UID/GID `10001`; if your Render account/plan cannot provide a writable disk
+  for a non-root user, use a VPS with Docker Compose instead.
+- **Railway:** deploy the repo as a Docker service, add a volume mounted at
+  `/app/data`, and set the public domain port to `8000`. Railway's docs note
+  that volumes are not writable by non-root container users by default; set
+  `RAILWAY_RUN_UID=0` if you accept running the container as root for the demo.
+- **Fly.io:** requires a card on file; create a volume and mount it at
+  `/app/data` in `fly.toml` (`[mounts] source = "smb19_data" destination = "/app/data"`),
+  set `internal_port = 8000`, and use a single Machine (SQLite supports one
+  writer; Fly volumes attach to one Machine). Verify volume ownership for
+  UID/GID `10001`.
+- **VPS with Docker Compose (most predictable with this repo):** on a Linux
+  server with Docker Engine + Compose plugin:
+
+  ```bash
+  git clone https://github.com/ziro-Internship/smb-19-production-and-dispatch-planning-agent.git
+  cd smb-19-production-and-dispatch-planning-agent
+  # optional: cp .env.example .env and edit values
+  docker compose up -d --build
+  curl http://localhost:8000/health
+  ```
+
+  A named volume is created with the correct ownership automatically. For a
+  public HTTPS URL, put Caddy/nginx in front of `127.0.0.1:8000` (or open
+  port `8000` in the firewall for a plain-HTTP demo).
+
+**Security and deployment limitations**
+
+- The API has no authentication/authorization. The approval endpoints use a
+  payload-asserted approver role and this is a simulated demo workflow, not a
+  production approval system. Do not expose sensitive data through it.
+- SQLite plus a single Docker volume supports one app instance; do not scale
+  horizontally or run multiple replicas against the same volume.
+- LangGraph thread checkpoints remain in-process `MemorySaver`, so conversation
+  threads are lost on container restart; SQLite stores and the RAG index in the
+  volume persist.
+- Offline template mode is the default. Configuring `LLM_MODEL` inside this
+  image requires adding the matching provider package to `requirements.txt`
+  (for example `langchain-openai`) and rebuilding; the default image installs
+  only the core requirements.
+- RAG is local keyword/FTS5 search only (no embeddings or semantic search).
+- The container runs as non-root UID/GID `10001`; host bind mounts and
+  platform disks that are mounted root-owned must be made writable for that
+  UID (see above).
+
+**Day 16 verification status**
+
+Validated in the Day 16 workspace:
+
+- `docker-compose.yml` validated with standalone Docker Compose v5.8.1
+  (`docker-compose -f docker-compose.yml config`), both without `.env` and
+  with a temporary `.env`.
+- `Dockerfile` linted with hadolint v2.18.0: no findings.
+- All Python dependencies resolved as manylinux `cp312`/`any` wheels for
+  Linux x86_64 Python 3.12 (no compiler needed in the slim image).
+- `python -m pytest -q`: 403 passed, 1 skipped (397 existing tests + 6 new
+  Docker configuration/entrypoint tests).
+- `python evals/run_evals.py`: 27/27 scenarios, 692/692 assertions.
+- Container entrypoint and runtime layout simulated locally with the same
+  environment variables and fresh data directory: database initialization,
+  `/health`, Web Chat/static/docs, `/chat`, `/approve`, RAG ingestion/retrieval
+  and mock-store writes all worked, and data survived a process restart.
+
+Verified with a real Docker engine (Docker Desktop 4.103.0, WSL 2 backend,
+Docker 29.10.2, Docker Compose v5.8.1):
+
+- `docker compose build` succeeded and produced `smb19-agent:local` (401 MB)
+  from `python:3.12.10-slim-bookworm` with the non-root `appuser`
+  (UID/GID `10001`).
+- `docker compose up -d` started `smb19-agent-agent-1` as running and healthy
+  on port 8000 with the named volume `smb19_agent_data` mounted at
+  `/app/data`; the container healthcheck (`GET /health`) returned
+  `{"ok":true}`.
+- Live HTTP/API checks passed (24/24): Web Chat pages and static assets,
+  `/docs` and OpenAPI routes, request validation, `/chat` thread state,
+  pending approval creation, `409` while an approval is pending, approval
+  reject and approve paths, and no-pending/repeat approval safety.
+- Persistence was verified across `docker compose restart agent` and across
+  `docker compose down` (without `-v`) followed by `docker compose up -d`:
+  all `/app/data` files and SQLite database hashes were unchanged, the
+  database was not re-initialized on the existing volume, RAG retrieval
+  worked from the persisted index, and mock-tool writes persisted.
+- `python -m pytest -q`: 403 passed, 1 skipped.
+- `python evals/run_evals.py`: 27/27 scenarios, 692/692 assertions.
+
+Public demo server deployment has **not** been executed: no cloud hosting
+account, credentials, or deployment approval is available yet, and the app
+does not include authentication. **No public demo URL exists yet.** See the
+Day 16 completion report for the exact deployment blockers and manual next
+steps.
 
 ## 11. Human approval workflow
 
